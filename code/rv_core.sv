@@ -28,6 +28,9 @@ module rv_core #(
     logic [DWIDTH-1:0] f_insn;
     logic pc_en;
     logic stall, flush;
+    logic jump_branch;
+    assign jump_branch = c_pcsel && e_brtaken;
+    assign f_pc = jump_branch ? e_res : pc;
 
     // stall and flush logic instantiation
     // For stage 1, you do not need to modify this
@@ -49,7 +52,7 @@ module rv_core #(
         .rst(reset),
         .next_pc_i(f_pc),
         .pc_en_i(1'b1),
-        .jump_branch_i(/*LH1???*/),
+        .jump_branch_i(jump_branch),
         .pc_o(pc),
         .insn_o()
     );
@@ -146,19 +149,21 @@ module rv_core #(
     // Logic hole 5 (LH5): Complete the logic to determine the inputs to the ALU
     //                     alu_A, mux_B, alu_B
 
-    assign alu_A = /* LH5??? */
-    assign mux_B = /* LH5??? */
-    assign alu_B = /* LH5??? */
+    assign alu_A = c_rs1sel ? d_pc : r_rs1data;
+    assign mux_B = r_rs2data;
+    assign alu_B = c_immsel ? d_imm : mux_B;
 
     // Logic hole 6 (LH6): Please see execute.sv for details on LH6
     // Execute instantiation
     alu #(
-      .DWIDTH(DWIDTH),
-      .AWIDTH(AWIDTH)
+    .DWIDTH(DWIDTH),
+    .AWIDTH(AWIDTH)
     ) e_alu1 (
       .pc_i(d_pc),
       .rs1_i(alu_A),
       .rs2_i(alu_B),
+      .branch_rs1_i(r_rs1data),
+      .branch_rs2_i(r_rs2data),
       .funct3_i(d_funct3),
       .funct7_i(d_funct7),
       .opcode_i(d_opcode),
@@ -167,7 +172,7 @@ module rv_core #(
       .res_o(e_res),
       .brtaken_o(e_brtaken)
     );
-
+    
     // ---------- MEMORY STAGE ---------- //
     logic insn_en;
     logic [DWIDTH-1:0] m_data_o;

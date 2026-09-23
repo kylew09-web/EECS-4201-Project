@@ -23,35 +23,75 @@ module igen #(
     output logic [DWIDTH-1:0] imm_o
 );
 
+  
   // Logic hole 3: Complete the immediate value generator
+
   always_comb begin
+
     case (opcode_i)
+
+      // I-type load instructions
       `I_TYPE_L: begin
-      /* LH3??? */
+
+        imm_o = {{20{insn_i[31]}}, insn_i[31:20]};
+
       end
+
+      // I-type JALR instructions
       `I_TYPE_JALR: begin
-      /* LH3??? */
+
+        imm_o = {{20{insn_i[31]}}, insn_i[31:20]};
+
       end
+
+      // I-type arithmetic instructions
       `I_TYPE: begin
-      /* LH3??? */
+
+        imm_o = {{20{insn_i[31]}}, insn_i[31:20]};
+
       end
+
+      // S-type store instructions
       `S_TYPE: begin
-      /* LH3??? */
+
+        imm_o = {{20{insn_i[31]}}, insn_i[31:25], insn_i[11:7]};
+
       end
+
+      // B-type branch instructions
       `B_TYPE: begin
-      /* LH3??? */
+
+        imm_o = {{19{insn_i[31]}}, insn_i[31],
+                 insn_i[7], insn_i[30:25],
+                 insn_i[11:8], 1'b0};
+
       end
+
+      // U-type instructions (LUI and AUIPC)
       `U_TYPE_LUI, `U_TYPE_AUIPC: begin
-      /* LH3??? */
+
+        imm_o = {insn_i[31:12], 12'b0};
+
       end
-      `U_TYPE_AUIPC: begin
-      /* LH3??? */
-      end
+
+      // J-type jump instructions
       `J_TYPE: begin
-      /* LH3??? */
+
+        imm_o = {{11{insn_i[31]}}, insn_i[31],
+                 insn_i[19:12], insn_i[20],
+                 insn_i[30:21], 1'b0};
+
       end
-      /* LH3??? */
+
+      // Default value
+      default: begin
+
+        imm_o = 32'd0;
+
+      end
+
     endcase
+
   end
 
 endmodule : igen

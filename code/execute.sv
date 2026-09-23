@@ -24,6 +24,8 @@ module alu #(
     input logic [AWIDTH-1:0] pc_i,
     input logic [DWIDTH-1:0] rs1_i,
     input logic [DWIDTH-1:0] rs2_i,
+    input logic [DWIDTH-1:0] branch_rs1_i,
+    input logic [DWIDTH-1:0] branch_rs2_i,
     input logic [2:0] funct3_i,
     input logic [6:0] funct7_i,
     input logic [6:0] opcode_i,
@@ -44,45 +46,129 @@ module alu #(
     ) bc (
         .opcode_i(opcode_i),
         .funct3_i(funct3_i),
-        .rs1_i(rs1_i),
-        .rs2_i(rs2_i),
+        .rs1_i(branch_rs1_i),
+        .rs2_i(branch_rs2_i),
         .breq_o(breq),
         .brlt_o(brlt)
     );
 
     // Combinational procedural block for branch control
-    always_comb begin
+     always_comb begin
+        brtaken_o = 1'b0;
+
         if (opcode_i == `B_TYPE) begin
+
             case (funct3_i)
-                /* LH6: Complete the branch control logic to determine brtaken_o */
-                `F3_BEQ: brtaken_o = /* LH6??? */;
-                `F3_BNE: brtaken_o = /* LH6??? */;
-                `F3_BLT: brtaken_o = /* LH6??? */;
-                `F3_BLTU: brtaken_o = /* LH6??? */;
-                `F3_BGE: brtaken_o = /* LH6??? */
-                `F3_BGEU: brtaken_o = /* LH6??? */
+
+                `F3_BEQ: begin
+                    brtaken_o = breq;
+                end
+
+                `F3_BNE: begin
+                    brtaken_o = !breq;
+                end
+
+                `F3_BLT: begin
+                    brtaken_o = brlt;
+                end
+
+                `F3_BLTU: begin
+                    brtaken_o = brlt;
+                end
+
+                `F3_BGE: begin
+                    brtaken_o = !brlt;
+                end
+
+                `F3_BGEU: begin
+                    brtaken_o = !brlt;
+                end
+
+                default: begin
+                    brtaken_o = 1'b0;
+                end
             endcase
         end
-        /* LH6??? */
+        else if (opcode_i == `J_TYPE ||
+                 opcode_i == `I_TYPE_JALR) begin
+
+            brtaken_o = 1'b1;
+        end
     end
 
     /*
      * Combinational procedural block for alu operations
      */
+    // ALU operations
     always_comb begin
-        case (alusel_i)
-            // For branch, jal, and jalr instructions calculate new PC
-            `ALU_ADD: res_o = /* LH6??? */
-            `ALU_SUB: res_o = /* LH6??? */
-            `ALU_AND: res_o = /* LH6??? */
-            `ALU_OR:  res_o = /* LH6??? */
-            `ALU_XOR: res_o = /* LH6??? */
-            `ALU_SLL: res_o = /* LH6??? */
-            `ALU_SRL: res_o = /* LH6??? */
-            `ALU_SRA: res_o = /* LH6??? */
-            `ALU_SLT:  res_o = /* LH6??? */
-            `ALU_SLTU: res_o = /* LH6??? */
-            default: /* LH6??? */
-        endcase
+
+    case (alusel_i)
+
+        // Addition
+        `ALU_ADD: begin
+            res_o = rs1_i + rs2_i;
+        end
+
+        // Subtraction
+        `ALU_SUB: begin
+            res_o = rs1_i - rs2_i;
+        end
+
+        // Bitwise AND
+        `ALU_AND: begin
+            res_o = rs1_i & rs2_i;
+        end
+
+        // Bitwise OR
+        `ALU_OR: begin
+            res_o = rs1_i | rs2_i;
+        end
+
+        // Bitwise XOR
+        `ALU_XOR: begin
+            res_o = rs1_i ^ rs2_i;
+        end
+
+        // Shift left
+        `ALU_SLL: begin
+            res_o = rs1_i << rs2_i[4:0];
+        end
+
+        // Shift right logical
+        `ALU_SRL: begin
+            res_o = rs1_i >> rs2_i[4:0];
+        end
+
+        // Shift right arithmetic
+        `ALU_SRA: begin
+            res_o = $signed(rs1_i) >>> rs2_i[4:0];
+        end
+
+        // Set less than (signed)
+        `ALU_SLT: begin
+            if ($signed(rs1_i) < $signed(rs2_i))
+                res_o = 32'd1;
+            else
+                res_o = 32'd0;
+        end
+
+        // Set less than (unsigned)
+        `ALU_SLTU: begin
+            if (rs1_i < rs2_i)
+                res_o = 32'd1;
+            else
+                res_o = 32'd0;
+        end
+
+        default: begin
+            res_o = 32'd0;
+        end
+
+    endcase
+
+    // JALR target address must have bit 0 cleared
+    if (opcode_i == `I_TYPE_JALR) begin
+        res_o[0] = 1'b0;
     end
+end
 endmodule : alu

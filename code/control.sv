@@ -55,19 +55,202 @@ assign immsel_o = !(opcode_i == `R_TYPE);
                        this logic.
 */
 
-logic is_jump;
-assign is_jump = (opcode_i == `J_TYPE) || (opcode_i == `I_TYPE_JALR);
-/* LH4??? */
 
-  always_comb begin
+logic is_jump;
+
+assign is_jump = (opcode_i == `J_TYPE) ||
+                 (opcode_i == `I_TYPE_JALR);
+
+
+// PC selection for branches and jumps
+assign pcsel_o = is_jump || (opcode_i == `B_TYPE);
+
+
+// Enable register write for instructions that have a destination
+assign regwren_o = (opcode_i == `R_TYPE) ||
+                   (opcode_i == `I_TYPE) ||
+                   (opcode_i == `I_TYPE_L) ||
+                   (opcode_i == `I_TYPE_JALR) ||
+                   (opcode_i == `J_TYPE) ||
+                   (opcode_i == `U_TYPE_LUI) ||
+                   (opcode_i == `U_TYPE_AUIPC);
+
+
+// Select PC as the first ALU input when needed
+assign rs1sel_o = (opcode_i == `B_TYPE) ||
+                  (opcode_i == `J_TYPE) ||
+                  (opcode_i == `U_TYPE_AUIPC);
+
+
+// Select register rs2 for R-type instructions
+assign rs2sel_o = (opcode_i == `R_TYPE);
+
+
+always_comb begin
+
+    // Default values
+    wbsel_o = `WB_ALU;
+    alusel_o = `ALU_NOP;
+
     case (opcode_i)
-      /* LH4??? */
-      default: begin
-        wbsel_o = `WB_ALU;
-        alusel_o = `ALU_NOP;
-      end
+
+        // R-type instructions
+        `R_TYPE: begin
+
+            wbsel_o = `WB_ALU;
+
+            case (funct3_i)
+
+                `F3_ADD: begin
+
+                    if (funct7_i == `F7_SUB)
+                        alusel_o = `ALU_SUB;
+                    else
+                        alusel_o = `ALU_ADD;
+                end
+
+                `F3_AND:
+                    alusel_o = `ALU_AND;
+
+                `F3_OR:
+                    alusel_o = `ALU_OR;
+
+                `F3_XOR:
+                    alusel_o = `ALU_XOR;
+
+                `F3_SLEFT:
+                    alusel_o = `ALU_SLL;
+
+                `F3_SRIGHT: begin
+
+                    if (funct7_i == `F7_SRA)
+                        alusel_o = `ALU_SRA;
+                    else
+                        alusel_o = `ALU_SRL;
+                end
+
+                `F3_SLT:
+                    alusel_o = `ALU_SLT;
+
+                `F3_SLTU:
+                    alusel_o = `ALU_SLTU;
+
+                default:
+                    alusel_o = `ALU_NOP;
+            endcase
+        end
+
+        // I-type arithmetic instructions
+        `I_TYPE: begin
+
+            wbsel_o = `WB_ALU;
+
+            case (funct3_i)
+
+                `F3_ADD:
+                    alusel_o = `ALU_ADD;
+
+                `F3_AND:
+                    alusel_o = `ALU_AND;
+
+                `F3_OR:
+                    alusel_o = `ALU_OR;
+
+                `F3_XOR:
+                    alusel_o = `ALU_XOR;
+
+                `F3_SLEFT:
+                    alusel_o = `ALU_SLL;
+
+                `F3_SRIGHT: begin
+
+                    if (funct7_i == `F7_SRA)
+                        alusel_o = `ALU_SRA;
+                    else
+                        alusel_o = `ALU_SRL;
+
+                end
+
+                `F3_SLT:
+                    alusel_o = `ALU_SLT;
+
+                `F3_SLTU:
+                    alusel_o = `ALU_SLTU;
+
+                default:
+                    alusel_o = `ALU_NOP;
+
+            endcase
+
+        end
+
+
+        // Load instructions
+        `I_TYPE_L: begin
+
+            wbsel_o = `WB_MEM;
+            alusel_o = `ALU_ADD;
+
+        end
+
+        // Store instructions
+        `S_TYPE: begin
+
+            wbsel_o = `WB_ALU;
+            alusel_o = `ALU_ADD;
+
+        end
+
+        // Branch instructions
+        `B_TYPE: begin
+
+            wbsel_o = `WB_ALU;
+            alusel_o = `ALU_ADD;
+
+        end
+
+        // JAL instruction
+        `J_TYPE: begin
+
+            wbsel_o = `WB_PC4;
+            alusel_o = `ALU_ADD;
+
+        end
+
+        // JALR instruction
+        `I_TYPE_JALR: begin
+
+            wbsel_o = `WB_PC4;
+            alusel_o = `ALU_ADD;
+
+        end
+
+        // LUI instruction
+        `U_TYPE_LUI: begin
+
+            wbsel_o = `WB_IMM;
+            alusel_o = `ALU_NOP;
+
+        end
+
+        // AUIPC instruction
+        `U_TYPE_AUIPC: begin
+
+            wbsel_o = `WB_ALU;
+            alusel_o = `ALU_ADD;
+
+        end
+
+        default: begin
+
+            wbsel_o = `WB_ALU;
+            alusel_o = `ALU_NOP;
+
+        end
+
     endcase
-  end
+
+end
 
 endmodule : control
 

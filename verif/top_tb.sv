@@ -25,6 +25,7 @@ module top_tb;
       .DWIDTH(DWIDTH)
    ) hut (
       .clk(clk),
+      .busy(),
       .reset(rst)
    );
 
