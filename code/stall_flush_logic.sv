@@ -22,4 +22,9 @@ module stall_flush_logic (
    output logic flush_o
 );
   // To be filled in Stage 2
+  // Added: taken branch/jump flushes F/D and D/X (wins over a stall)
+  assign flush_o = br_jump_i;
+  // Added: load-use hazard stalls F and D (bubble goes into X)
+  assign stall_o = hazard_i && !br_jump_i;
+  assign pc_en_o = !stall_o;
 endmodule: stall_flush_logic
