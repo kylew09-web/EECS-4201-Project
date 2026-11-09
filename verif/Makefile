@@ -66,6 +66,8 @@ HAS_STALL := $(shell grep -E -q '\b(logic|wire|reg|input|output)\s+.*?\bstall\b'
 HAS_FLUSH := $(shell grep -E -q '\b(logic|wire|reg|input|output)\s+.*?\b(flush|squash)\b' $(RV_CORE_FILE) 2>/dev/null && echo "-DHAS_FLUSH_SIGNAL")
 
 EXTRA_FLAGS += $(HAS_STALL) $(HAS_FLUSH)
+IMEM_LATENCY ?= 0
+EXTRA_FLAGS += -DIMEM_LATENCY=$(IMEM_LATENCY)
 
 # --- VERILATOR BUILD ---
 compile-tb: $(SIM_DIR)

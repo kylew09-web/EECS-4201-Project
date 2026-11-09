@@ -10,6 +10,10 @@
 
 `include "constants.svh"
 
+`ifndef IMEM_LATENCY
+    `define IMEM_LATENCY 0
+`endif
+
 module rv_core #(
   parameter int AWIDTH = 32,
   parameter int DWIDTH = 32
@@ -302,18 +306,23 @@ module rv_core #(
         .AWIDTH(32),
         .DWIDTH(32),
         .OWIDTH(2),
+        .LATENCY(`IMEM_LATENCY),
         .BASE_ADDR(32'h01000000)
         ) memory1 (
         .clk(clk),
         .rst(reset),
-        .pc_i(pc),
+         .imem_req_valid_i (insn_en),
+        .imem_req_addr_i  (pc),
+        .imem_req_epoch_i (1'b0),
+        .imem_resp_valid_o(),
+        .imem_resp_addr_o (),
+        .imem_resp_data_o (f_insn),
+        .imem_resp_epoch_o(),
         .addr_i(m_res),                // Changed: M-stage signals
         .data_i(mem_data),
         .funct3_i(m_funct3),
         .memren_i(`X_M[`MEMREN]),
         .memwren_i(`X_M[`MEMWREN]),
-        .insnen_i(insn_en),
-        .insn_o(f_insn),
         .data_o(m_data_o)
     );
 

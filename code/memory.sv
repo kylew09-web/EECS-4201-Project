@@ -24,21 +24,28 @@ module memory #(
     parameter int AWIDTH = 32,
     parameter int DWIDTH = 32,
     parameter int OWIDTH = 2,
-    parameter logic [31:0] BASE_ADDR = 32'h0100_0000
+    parameter logic [31:0] BASE_ADDR = 32'h0100_0000,
+    parameter int LATENCY = 0                          // new signal
 ) (
     input  logic clk,
     input  logic rst,
-    input  logic [AWIDTH-1:0] pc_i, // instruction address
-    input  logic [AWIDTH-1:0] addr_i, // data address
-    input  logic [DWIDTH-1:0] data_i, // data to write to memory
+    // instruction request (replaces pc_i and insnen_i)
+    input  logic              imem_req_valid_i,
+    input  logic [AWIDTH-1:0] imem_req_addr_i,
+    input  logic              imem_req_epoch_i,
+    // data side (unchanged)
+    input  logic [AWIDTH-1:0] addr_i,
+    input  logic [DWIDTH-1:0] data_i,
     input  logic [2:0] funct3_i,
     input  logic memren_i,
     input  logic memwren_i,
-    input  logic insnen_i,
-    output logic [DWIDTH-1:0] insn_o,
+    // instruction response (replaces insn_o)
+    output logic              imem_resp_valid_o,
+    output logic [AWIDTH-1:0] imem_resp_addr_o,
+    output logic [DWIDTH-1:0] imem_resp_data_o,
+    output logic              imem_resp_epoch_o,
     output logic [DWIDTH-1:0] data_o
 );
-
     logic [DWIDTH-1:0] mem_to_con_data;
     logic [AWIDTH-1:0] con_to_mem_addr;
     logic [DWIDTH-1:0] con_to_mem_data;
@@ -66,18 +73,23 @@ module memory #(
     main_memory #(
         .AWIDTH(AWIDTH),
         .DWIDTH(DWIDTH),
+        .LATENCY(LATENCY),
         .BASE_ADDR(32'h0100_0000)
     ) ram (
         .clk(clk),
         .rst(rst),
-        .pc_i(pc_i),
+        .imem_req_valid_i (imem_req_valid_i),
+        .imem_req_addr_i (imem_req_addr_i),
+        .imem_req_epoch_i (imem_req_epoch_i),
+        .imem_resp_valid_o(imem_resp_valid_o),
+        .imem_resp_addr_o(imem_resp_addr_o),
+        .imem_resp_data_o(imem_resp_data_o),
+        .imem_resp_epoch_o(imem_resp_epoch_o),
         .addr_i(con_to_mem_addr),
         .data_i(con_to_mem_data),
         .bytelane_i(con_to_mem_bytelane),
         .memren_i(memren_i),
-        .memwren_i(memwren_i),
-        .insnen_i(insnen_i),
-        .insn_o(insn_o),
+        .memwren_i(memwren_i),   
         .data_o(mem_to_con_data)
     );
 

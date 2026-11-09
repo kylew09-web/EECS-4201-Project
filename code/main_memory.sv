@@ -11,19 +11,28 @@ module main_memory #(
     parameter int AWIDTH = 32,
     parameter int DWIDTH = 32,
     parameter int LINECOUNT = 1000,
-    parameter logic [31:0] BASE_ADDR = 32'h01000000
+    parameter logic [31:0] BASE_ADDR = 32'h01000000,
+    parameter int LATENCY = 0 //new parameter LATENCY
 ) (
     input  logic clk,
     input  logic rst,
-    input  logic [AWIDTH-1:0] pc_i,
+    //replace pc_i and insnen_i with instruction requests from prefetch unit
+    input logic              imem_req_valid_i,
+    input logic [AWIDTH-1:0] imem_req_addr_i,
+    input logic              imem_req_epoch_i,
+    //data
     input  logic [AWIDTH-1:0] addr_i,
     input  logic [DWIDTH-1:0] data_i,
     input  logic [(DWIDTH/8)-1:0] bytelane_i,
     input  logic memren_i,
     input  logic memwren_i,
-    input  logic insnen_i,
+   
 
-    output logic [DWIDTH-1:0] insn_o,
+    // instruction response, LATENCY cycles later 
+    output logic               imem_resp_valid_o,
+    output logic [AWIDTH-1:0]  imem_resp_addr_o,
+    output logic [DWIDTH-1:0]  imem_resp_data_o,
+    output logic               imem_resp_epoch_o,
     output logic [DWIDTH-1:0] data_o
 );
 
@@ -42,27 +51,73 @@ module main_memory #(
     initial $readmemh(`MEM_PATH, main_memory);
 `endif
 
-    //---------- Instruction Load ----------//
+    //Instruction Load 
 
-    logic [AWIDTH-1:0] program_counter;
-    assign program_counter = (pc_i - BASE_ADDR) >> 2;
+   logic [AWIDTH-1:0] program_counter;
+   logic [DWIDTH-1:0] rd_insn; // this makes the instruction read this cycle
+    assign program_counter = (imem_req_addr_i - BASE_ADDR) >> 2;
 
     always_comb begin
-        insn_o = '0;
-
+        rd_insn = '0;
         if (rst) begin
-            insn_o = '0;
+            rd_insn = '0;
         end
-        else if (insnen_i) begin
-            if ((pc_i >= BASE_ADDR) &&
-                (pc_i + 32'd3 < BASE_ADDR + MEM_BYTES)) begin
-                insn_o = main_memory[program_counter];
+        else if (imem_req_valid_i) begin
+            if((imem_req_addr_i >= BASE_ADDR) &&
+            (imem_req_addr_i + 32'd3 < BASE_ADDR + MEM_BYTES) ) begin
+                rd_insn = main_memory[program_counter];
             end
             else begin
-                insn_o = 32'hDEAD_BEEF;
+                rd_insn = 32'hDEAD_BEEF;
             end
         end
     end
+
+    // Instruction Delay Line
+    generate
+        if (LATENCY ==0) begin : g_no_delay
+        //keep answer in the same cycle
+        assign imem_resp_valid_o = imem_req_valid_i;
+        assign imem_resp_addr_o = imem_req_addr_i;
+        assign imem_resp_data_o = rd_insn;
+        assign imem_resp_epoch_o = imem_req_epoch_i;
+        end
+
+        else begin : g_delay 
+        logic              v_q[0:LATENCY-1]; // valid
+        logic [AWIDTH-1:0] a_q [0: LATENCY-1]; //address
+        logic [DWIDTH-1:0] d_q [0:LATENCY-1]; // instruction
+        logic              e_q [0:LATENCY-1];
+
+        always_ff @(posedge clk) begin
+            if (rst) begin
+                for (int i = 0; i < LATENCY; i++) v_q[i] <= 1'b0;
+            end
+            else begin
+                // slot 0 takes the new request
+                v_q[0] <= imem_req_valid_i;
+                a_q[0] <= imem_req_addr_i;
+                d_q[0] <= rd_insn;
+                e_q[0] <= imem_req_epoch_i;
+
+                //every thing else moves 1 slot along
+                for (int i =1; i <LATENCY; i++) begin
+                    v_q[i] <= v_q[i-1];
+                    a_q[i] <= a_q[i-1];
+                    d_q[i] <= d_q[i-1];
+                    e_q[i] <= e_q[i-1];
+                end
+            end
+        end
+
+        //last slot is the response
+        assign imem_resp_valid_o = v_q[LATENCY-1];
+        assign imem_resp_addr_o = a_q[LATENCY-1];
+        assign imem_resp_data_o = d_q[LATENCY-1];
+        assign imem_resp_epoch_o = e_q[LATENCY-1];
+        end
+    endgenerate 
+
 
     // Shift byte address from memory controller to word index
     logic [AWIDTH-1:0] address;
@@ -81,7 +136,7 @@ module main_memory #(
         end
     end
 
-    //---------- Memory Data Write ----------//
+    //---------- Memory Data Write -
 
     always_ff @(posedge clk) begin
         if (memwren_i) begin
