@@ -7,7 +7,7 @@
  * 1) hazard_i
  * 2) br_jump_i
  * Outputs:
- * 1) pc_en_o -- Signal to determine whether to stall fetch
+ * 1) fetch_ready_o,  was pc_en_o: F/D may take an instruction
  * 2) stall_o -- Signal to determine whether to stall pipeline
  * 3) flush_o -- Signal to determine whether to flush pipeline
  */
@@ -17,7 +17,7 @@
 module stall_flush_logic (
    input logic hazard_i,
    input logic br_jump_i,
-   output logic pc_en_o,
+   output logic fetch_ready_o, //changed from pc_en_o
    output logic stall_o,
    output logic flush_o
 );
@@ -26,5 +26,5 @@ module stall_flush_logic (
   assign flush_o = br_jump_i;
   // Added: load-use hazard stalls F and D (bubble goes into X)
   assign stall_o = hazard_i && !br_jump_i;
-  assign pc_en_o = !stall_o;
+  assign fetch_ready_o = !stall_o;
 endmodule: stall_flush_logic

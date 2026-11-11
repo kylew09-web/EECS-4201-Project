@@ -68,6 +68,8 @@ HAS_FLUSH := $(shell grep -E -q '\b(logic|wire|reg|input|output)\s+.*?\b(flush|s
 EXTRA_FLAGS += $(HAS_STALL) $(HAS_FLUSH)
 IMEM_LATENCY ?= 0
 EXTRA_FLAGS += -DIMEM_LATENCY=$(IMEM_LATENCY)
+PF_DEPTH ?= 4
+EXTRA_FLAGS  += -DPF_DEPTH=$(PF_DEPTH)
 
 # --- VERILATOR BUILD ---
 compile-tb: $(SIM_DIR)
