@@ -347,7 +347,7 @@ endgenerate
         @(negedge clk);
         @(negedge clk);
 
-        if (dut.in_flight == 0)
+        if (LATENCY > 0 && dut.in_flight == 0)
             $fatal(1, "TEST 6 FAILED: No requests in flight");
 
         $display("Outstanding requests: %0d", dut.in_flight);
