@@ -59,6 +59,9 @@ module prefetch_unit #(
     // Current instruction generation
     logic epoch;
 
+    // Wait for old memory requests to finish after a redirect.
+    logic draining;
+
     // Memory request control
     logic send_req;
 
@@ -90,9 +93,15 @@ module prefetch_unit #(
 
     // Memory accepts one request per cycle.
     // Do not issue requests during reset or redirect.
+    
+    // Do not issue new requests while draining
+    // outstanding requests from an old path.
     assign send_req = !rst &&
                       !redirect_i &&
+                      !draining &&
                       (reserved_slots < DEPTH);
+
+
 
     assign imem_req_valid_o = send_req;
     assign imem_req_addr_o  = prefetch_pc;
@@ -155,16 +164,54 @@ module prefetch_unit #(
         end
     end
 
+    
+    // -----------------------------------------
+    // Redirect draining control
+    // -----------------------------------------
+
+    // After a redirect, wait until all requests
+    // from previous execution paths have returned.
+    //
+    // The in-flight counter continues tracking
+    // responses during draining.
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            draining <= 1'b0;
+        end
+        else if (redirect_i) begin
+            // Account for a response arriving on
+            // the same cycle as the redirect.
+            draining <= (in_flight >
+                         (imem_resp_valid_i ? 1 : 0));
+        end
+        else if (draining &&
+                 imem_resp_valid_i &&
+                 in_flight == 1) begin
+
+            // The final old response has returned.
+            draining <= 1'b0;
+        end
+    end
+
+
     // -----------------------------------------
     // FIFO control
     // -----------------------------------------
 
     // Push only responses from current epoch.
     // Old-path instructions are discarded.
+    
+    // Only accept responses when not draining.
+    // This prevents epoch wraparound from
+    // accepting instructions from an old path.
+
     assign fifo_push = imem_resp_valid_i &&
                        (imem_resp_epoch_i == epoch) &&
+                       !draining &&
                        !redirect_i &&
                        !rst;
+
 
     // Instruction is valid when FIFO is not empty.
     assign insn_valid_o = !fifo_empty &&
