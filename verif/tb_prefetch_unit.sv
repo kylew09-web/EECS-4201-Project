@@ -1,6 +1,8 @@
 `timescale 1ns/1ps
 
-module tb_prefetch_unit;
+module tb_prefetch_unit #(
+    parameter int LATENCY = 4
+);
 
     localparam int AWIDTH = 32;
     localparam int DWIDTH = 32;
@@ -61,7 +63,7 @@ module tb_prefetch_unit;
     // Mock memory: configurable response delay
     // -----------------------------------------
 
-    localparam int LATENCY = 4;
+    //localparam int LATENCY = 4;
 
     logic [LATENCY-1:0] valid_pipe;
     logic [AWIDTH-1:0] addr_pipe [0:LATENCY-1];
