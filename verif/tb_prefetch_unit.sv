@@ -122,6 +122,22 @@ generate
     end
 endgenerate
 
+    
+ // TEST 8: Verify redirect draining protection
+always @(posedge clk) begin
+    if (!rst && test8_active) begin
+
+        if (dut.draining && dut.fifo_push)
+            $fatal(1,
+                "TEST 8 FAILED: Stale response entered FIFO");
+
+        if (dut.draining && req_valid)
+            $fatal(1,
+                "TEST 8 FAILED: Request issued during draining");
+
+    end
+end
+
 
     // Check FIFO capacity reservation
     always @(negedge clk) begin
