@@ -104,6 +104,34 @@ module tb_prefetch_unit;
         end
     end
 
+    
+    // -----------------------------------------
+    // TEST 7: Stale response rejection
+    // -----------------------------------------
+
+    int stale_response_count = 0;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            stale_response_count <= 0;
+        end
+        else if (!redirect &&
+                 resp_valid &&
+                 resp_epoch != dut.epoch) begin
+
+            // An old response must never enter the FIFO
+            assert (!dut.fifo_push)
+                else $fatal(1,
+                    "TEST 7 FAILED: Stale response entered FIFO");
+
+            stale_response_count <= stale_response_count + 1;
+
+            $display("Stale response rejected: PC=%h",
+                     resp_addr);
+        end
+    end
+
+
 
     // -----------------------------------------
     // Sequential instruction scoreboard
@@ -284,6 +312,17 @@ module tb_prefetch_unit;
         repeat (12) @(negedge clk);
 
         $display("TEST 6 PASSED: Redirect completed");
+
+        
+        // Confirm that at least one stale response
+        // was observed and rejected.
+
+        if (stale_response_count == 0)
+            $fatal(1,
+                "TEST 7 FAILED: No stale responses observed");
+
+        $display("TEST 7 PASSED: %0d stale responses rejected",
+                 stale_response_count);
 
 
         $display("Instructions verified: %0d", instruction_count);
