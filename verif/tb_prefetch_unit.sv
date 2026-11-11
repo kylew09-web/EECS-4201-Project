@@ -81,6 +81,54 @@ module tb_prefetch_unit;
         end
     end
 
+
+    // -----------------------------------------
+    // Sequential instruction scoreboard
+    // -----------------------------------------
+
+    logic [AWIDTH-1:0] expected_pc;
+    logic [DWIDTH-1:0] expected_insn;
+    int instruction_count;
+
+    initial begin
+        expected_pc = BASEADDR;
+        instruction_count = 0;
+    end
+
+
+    // Check instructions when the pipeline consumes them.
+    always @(posedge clk) begin
+
+        if (rst) begin
+            expected_pc = BASEADDR;
+            instruction_count = 0;
+        end
+        else if (redirect) begin
+            // Branch taken: expect instructions from new PC
+            expected_pc = redirect_pc;
+        end
+        else if (insn_valid && insn_ready) begin
+
+            expected_insn = expected_pc ^ 32'h12345678;
+
+            if (insn_pc !== expected_pc) begin
+                $fatal(1,
+                    "PC mismatch: expected %h, got %h",
+                    expected_pc, insn_pc);
+            end
+
+            if (insn !== expected_insn) begin
+                $fatal(1,
+                    "Instruction mismatch at PC %h",
+                    expected_pc);
+            end
+
+            expected_pc = expected_pc + 32'd4;
+            instruction_count++;
+        end
+    end
+
+
     initial begin
         rst = 1;
         insn_ready = 0;
