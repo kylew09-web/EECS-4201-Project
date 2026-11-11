@@ -124,19 +124,31 @@ endgenerate
 
     
  // TEST 8: Verify redirect draining protection
+
+ // TEST 8: Verify stale-response protection
 always @(posedge clk) begin
     if (!rst && test8_active) begin
 
+        // Never accept an old-path response into the FIFO.
+        if (resp_valid &&
+            resp_addr < 32'h0100_0400 &&
+            dut.fifo_push)
+            $fatal(1,
+                "TEST 8 FAILED: Old-path response entered FIFO");
+
+        // Draining must prevent FIFO writes.
         if (dut.draining && dut.fifo_push)
             $fatal(1,
-                "TEST 8 FAILED: Stale response entered FIFO");
+                "TEST 8 FAILED: FIFO push during draining");
 
+        // Draining must prevent new memory requests.
         if (dut.draining && req_valid)
             $fatal(1,
                 "TEST 8 FAILED: Request issued during draining");
 
     end
 end
+
 
 
     // Check FIFO capacity reservation
