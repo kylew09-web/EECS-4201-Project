@@ -131,7 +131,35 @@ module tb_prefetch_unit;
         end
     end
 
+    
+    // -----------------------------------------
+    // TEST 8: Epoch wraparound monitor
+    // -----------------------------------------
 
+    logic test8_active = 0;
+    int test8_old_responses = 0;
+
+    always @(posedge clk) begin
+        if (test8_active && !rst && !redirect &&
+            resp_valid &&
+            resp_addr >= BASEADDR &&
+            resp_addr < BASEADDR + 32'd8) begin
+
+            test8_old_responses <= test8_old_responses + 1;
+
+            $display(
+                "TEST 8: Old response PC=%h, response epoch=%b, current epoch=%b",
+                resp_addr, resp_epoch, dut.epoch
+            );
+
+            // Old-path responses must never enter FIFO.
+            if (dut.fifo_push) begin
+                $fatal(1,
+                    "TEST 8 FAILED: Epoch wraparound accepted old PC=%h",
+                    resp_addr);
+            end
+        end
+    end
 
     // -----------------------------------------
     // Sequential instruction scoreboard
@@ -323,6 +351,69 @@ module tb_prefetch_unit;
 
         $display("TEST 7 PASSED: %0d stale responses rejected",
                  stale_response_count);
+
+        
+        // -----------------------------------------
+        // TEST 8: Rapid redirects / epoch wraparound
+        // -----------------------------------------
+
+        $display("TEST 8: Rapid redirects");
+
+        // Reset controller and mock memory.
+        @(negedge clk);
+        rst = 1;
+        insn_ready = 0;
+        redirect = 0;
+        test8_active = 0;
+
+        repeat (3) @(negedge clk);
+        rst = 0;
+
+        // Issue two requests with epoch 0.
+        repeat (2) @(negedge clk);
+
+        if (dut.in_flight < 2)
+            $fatal(1,
+                "TEST 8 FAILED: Expected two outstanding requests");
+
+        $display("Initial epoch: %b", dut.epoch);
+
+        // First redirect: epoch 0 -> 1.
+        redirect_pc = 32'h0100_0300;
+        redirect = 1;
+
+        @(negedge clk);
+
+        if (dut.epoch !== 1'b1)
+            $fatal(1, "TEST 8 FAILED: First epoch toggle");
+
+        // Second redirect: epoch 1 -> 0.
+        redirect_pc = 32'h0100_0400;
+
+        @(negedge clk);
+
+        if (dut.epoch !== 1'b0)
+            $fatal(1, "TEST 8 FAILED: Second epoch toggle");
+
+        // Stop redirecting and monitor old responses.
+        redirect = 0;
+        test8_active = 1;
+
+        // Old memory requests should return now.
+        repeat (10) @(negedge clk);
+
+        if (test8_old_responses == 0)
+            $fatal(1,
+                "TEST 8 FAILED: No old responses observed");
+
+        test8_active = 0;
+
+        // Resume pipeline and check instruction order.
+        insn_ready = 1;
+
+        repeat (12) @(negedge clk);
+
+        $display("TEST 8 PASSED: No old responses accepted");
 
 
         $display("Instructions verified: %0d", instruction_count);
