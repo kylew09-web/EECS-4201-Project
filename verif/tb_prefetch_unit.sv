@@ -408,13 +408,36 @@ module tb_prefetch_unit;
 
         test8_active = 0;
 
-        // Resume pipeline and check instruction order.
+      
+        // -----------------------------------------
+        // Verify fetching resumes after draining
+        // -----------------------------------------
+
+        // The second redirect targeted this PC.
+        if (expected_pc !== 32'h0100_0400)
+            $fatal(1,
+                "TEST 8 FAILED: Expected PC not updated");
+
+        // Resume pipeline.
         insn_ready = 1;
 
+        // Allow the pipeline to consume instructions.
         repeat (12) @(negedge clk);
 
-        $display("TEST 8 PASSED: No old responses accepted");
+        // Confirm that instructions were consumed.
+        if (instruction_count == 0)
+            $fatal(1,
+                "TEST 8 FAILED: No instructions consumed");
 
+        // Verify sequential execution progressed.
+        if (expected_pc <= 32'h0100_0400)
+            $fatal(1,
+                "TEST 8 FAILED: Fetch did not resume");
+
+        $display(
+            "TEST 8 PASSED: Fetch resumed, next expected PC=%h",
+            expected_pc
+        );
 
         $display("Instructions verified: %0d", instruction_count);
 
