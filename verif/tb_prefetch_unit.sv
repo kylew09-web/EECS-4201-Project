@@ -164,8 +164,13 @@ module tb_prefetch_unit;
 
         repeat (12) @(negedge clk);
 
-        $display("ALL BASIC TESTS COMPLETED");
-        $finish;
+        $display("Instructions verified: %0d", instruction_count);
+
+if (instruction_count < 5)
+    $fatal(1, "Too few instructions verified");
+
+$display("ALL BASIC TESTS PASSED");
+$finish;
     end
 
 endmodule
