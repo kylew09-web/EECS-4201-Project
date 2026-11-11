@@ -236,6 +236,55 @@ module tb_prefetch_unit;
 
         repeat (8) @(negedge clk);
 
+        
+        // -----------------------------------------
+        // TEST 6: Redirect with outstanding requests
+        // -----------------------------------------
+
+        $display("TEST 6: Redirect with outstanding requests");
+
+        // Reset to start from a known state.
+        @(negedge clk);
+        rst = 1;
+        insn_ready = 0;
+        redirect = 0;
+
+        repeat (3) @(negedge clk);
+        rst = 0;
+
+        // Allow requests to enter the memory pipeline,
+        // but redirect before their responses return.
+        @(negedge clk);
+        @(negedge clk);
+
+        if (dut.in_flight == 0)
+            $fatal(1, "TEST 6 FAILED: No requests in flight");
+
+        $display("Outstanding requests: %0d", dut.in_flight);
+
+        // Redirect to a new instruction address.
+        redirect_pc = 32'h0100_0200;
+        redirect = 1;
+
+        @(negedge clk);
+
+        // The redirect must clear the FIFO.
+        if (dut.fifo_count != 0)
+            $fatal(1, "TEST 6 FAILED: FIFO not cleared");
+
+        redirect = 0;
+
+        // Wait for old memory responses to return.
+        // The controller must discard them.
+        repeat (8) @(negedge clk);
+
+        // Resume instruction consumption.
+        insn_ready = 1;
+
+        repeat (12) @(negedge clk);
+
+        $display("TEST 6 PASSED: Redirect completed");
+
 
         $display("Instructions verified: %0d", instruction_count);
 
