@@ -59,42 +59,73 @@ module tb_prefetch_unit #(
     );
 
     
-    // -----------------------------------------
-    // Mock memory: configurable response delay
-    // -----------------------------------------
+    
+// Mock memory: configurable response delay
+generate
+    if (LATENCY == 0) begin : gen_zero_latency
 
-    //localparam int LATENCY = 4;
+        // Immediate memory response
+        assign resp_valid = req_valid;
+        assign resp_addr  = req_addr;
+        assign resp_data  = req_addr ^ 32'h12345678;
+        assign resp_epoch = req_epoch;
 
-    logic [LATENCY-1:0] valid_pipe;
-    logic [AWIDTH-1:0] addr_pipe [0:LATENCY-1];
-    logic epoch_pipe [0:LATENCY-1];
-
-    // Memory response pipeline
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            valid_pipe <= '0;
-            for (int i = 0; i < LATENCY; i++) begin
-                addr_pipe[i] <= '0;
-                epoch_pipe[i] <= 0;
-            end
-        end
-        else begin
-            valid_pipe[0] <= req_valid;
-            addr_pipe[0] <= req_addr;
-            epoch_pipe[0] <= req_epoch;
-
-            for (int i = 1; i < LATENCY; i++) begin
-                valid_pipe[i] <= valid_pipe[i-1];
-                addr_pipe[i] <= addr_pipe[i-1];
-                epoch_pipe[i] <= epoch_pipe[i-1];
-            end
-        end
     end
+    else begin : gen_delayed_memory
+
+        logic [LATENCY-1:0] valid_pipe;
+        logic [AWIDTH-1:0] addr_pipe [0:LATENCY-1];
+        logic epoch_pipe [0:LATENCY-1];
+
+        always_ff @(posedge clk) begin
+            if (rst) begin
+                valid_pipe <= '0;
+                for (int i = 0; i < LATENCY; i++) begin
+                    addr_pipe[i] <= '0;
+                    epoch_pipe[i] <= '0;
+                end
+            end
+            else begin
+                valid_pipe[0] <= req_valid;
+                addr_pipe[0]  <= req_addr;
+                epoch_pipe[0] <= req_epoch;
+
+                for (int i = 1; i < LATENCY; i++) begin
+                    valid_pipe[i] <= valid_pipe[i-1];
+                    addr_pipe[i]  <= addr_pipe[i-1];
+                    epoch_pipe[i] <= epoch_pipe[i-1];
+                end
+            end
+        end
+
+        assign resp_valid = valid_pipe[LATENCY-1];
+        assign resp_addr  = addr_pipe[LATENCY-1];
+        assign resp_data  = resp_addr ^ 32'h12345678;
+        assign resp_epoch = epoch_pipe[LATENCY-1];
+
+    end
+endgenerate
 
     assign resp_valid = valid_pipe[LATENCY-1];
     assign resp_addr = addr_pipe[LATENCY-1];
     assign resp_data = resp_addr ^ 32'h12345678;
     assign resp_epoch = epoch_pipe[LATENCY-1];
+
+    
+generate
+    if (LATENCY == 0) begin : gen_zero_check
+        always @(negedge clk) begin
+            if (!rst && !redirect && req_valid) begin
+                assert (resp_valid &&
+                        resp_addr === req_addr &&
+                        resp_epoch === req_epoch &&
+                        resp_data === (req_addr ^ 32'h12345678))
+                    else $fatal(1,
+                        "TEST 9 FAILED: Zero-cycle response mismatch");
+            end
+        end
+    end
+endgenerate
 
 
     // Check FIFO capacity reservation
