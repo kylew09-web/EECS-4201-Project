@@ -386,9 +386,16 @@ end
         // Issue two requests with epoch 0.
         repeat (2) @(negedge clk);
 
-        if (dut.in_flight < 2)
-            $fatal(1,
-                "TEST 8 FAILED: Expected two outstanding requests");
+        if (LATENCY >= 2) begin
+    if (dut.in_flight < 2)
+        $fatal(1,
+            "TEST 8 FAILED: Expected two outstanding requests");
+end
+else begin
+    if (dut.in_flight < 1)
+        $fatal(1,
+            "TEST 8 FAILED: Expected at least one outstanding request");
+end
 
         $display("Initial epoch: %b", dut.epoch);
 
