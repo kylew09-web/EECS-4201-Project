@@ -164,6 +164,56 @@ module tb_prefetch_unit;
 
         repeat (12) @(negedge clk);
 
+        // -----------------------------------------
+        // TEST 5: Pipeline stall preservation
+        // -----------------------------------------
+
+        $display("TEST 5: Pipeline stall preservation");
+
+        // Stop the pipeline from consuming instructions
+        insn_ready = 0;
+
+        // Allow outstanding requests to fill the FIFO
+        repeat (8) @(negedge clk);
+
+        // Ensure the FIFO has an instruction available
+        if (!insn_valid)
+            $fatal(1, "STALL TEST FAILED: FIFO is empty");
+
+        // Save the instruction and PC at the FIFO head
+        begin
+            logic [AWIDTH-1:0] saved_pc;
+            logic [DWIDTH-1:0] saved_insn;
+
+            saved_pc = insn_pc;
+            saved_insn = insn;
+
+            // Hold the pipeline stalled for 10 cycles
+            repeat (10) begin
+                @(negedge clk);
+
+                if (!insn_valid)
+                    $fatal(1,
+                        "STALL TEST FAILED: Instruction disappeared");
+
+                if (insn_pc !== saved_pc)
+                    $fatal(1,
+                        "STALL TEST FAILED: PC changed during stall");
+
+                if (insn !== saved_insn)
+                    $fatal(1,
+                        "STALL TEST FAILED: Instruction changed during stall");
+            end
+        end
+
+        $display("TEST 5 PASSED: FIFO head remained stable");
+
+        // Resume the pipeline
+        insn_ready = 1;
+
+        repeat (8) @(negedge clk);
+
+
         $display("Instructions verified: %0d", instruction_count);
 
 if (instruction_count < 5)
