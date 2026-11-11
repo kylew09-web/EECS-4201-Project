@@ -259,6 +259,12 @@ endgenerate
         insn_ready = 0;
         repeat (8) @(negedge clk);
 
+        $display("DEBUG: insn_valid=%b", insn_valid);
+        $display("DEBUG: fifo_count=%0d", dut.fifo_count);
+        $display("DEBUG: in_flight=%0d", dut.in_flight);
+        $display("DEBUG: req_valid=%b", req_valid);
+        $display("DEBUG: resp_valid=%b", resp_valid);
+
         if (!insn_valid)
             $fatal(1, "Expected buffered instruction during stall");
 
