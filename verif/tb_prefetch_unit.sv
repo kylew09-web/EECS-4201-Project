@@ -106,11 +106,6 @@ generate
     end
 endgenerate
 
-    assign resp_valid = valid_pipe[LATENCY-1];
-    assign resp_addr = addr_pipe[LATENCY-1];
-    assign resp_data = resp_addr ^ 32'h12345678;
-    assign resp_epoch = epoch_pipe[LATENCY-1];
-
     
 generate
     if (LATENCY == 0) begin : gen_zero_check
