@@ -56,21 +56,44 @@ module tb_prefetch_unit;
         .redirect_pc_i(redirect_pc)
     );
 
-    // Mock memory: one-cycle response delay
+    
+    // -----------------------------------------
+    // Mock memory: configurable response delay
+    // -----------------------------------------
+
+    localparam int LATENCY = 4;
+
+    logic [LATENCY-1:0] valid_pipe;
+    logic [AWIDTH-1:0] addr_pipe [0:LATENCY-1];
+    logic epoch_pipe [0:LATENCY-1];
+
+    // Memory response pipeline
     always_ff @(posedge clk) begin
         if (rst) begin
-            resp_valid <= 0;
-            resp_addr  <= 0;
-            resp_data  <= 0;
-            resp_epoch <= 0;
+            valid_pipe <= '0;
+            for (int i = 0; i < LATENCY; i++) begin
+                addr_pipe[i] <= '0;
+                epoch_pipe[i] <= 0;
+            end
         end
         else begin
-            resp_valid <= req_valid;
-            resp_addr  <= req_addr;
-            resp_data  <= req_addr ^ 32'h12345678;
-            resp_epoch <= req_epoch;
+            valid_pipe[0] <= req_valid;
+            addr_pipe[0] <= req_addr;
+            epoch_pipe[0] <= req_epoch;
+
+            for (int i = 1; i < LATENCY; i++) begin
+                valid_pipe[i] <= valid_pipe[i-1];
+                addr_pipe[i] <= addr_pipe[i-1];
+                epoch_pipe[i] <= epoch_pipe[i-1];
+            end
         end
     end
+
+    assign resp_valid = valid_pipe[LATENCY-1];
+    assign resp_addr = addr_pipe[LATENCY-1];
+    assign resp_data = resp_addr ^ 32'h12345678;
+    assign resp_epoch = epoch_pipe[LATENCY-1];
+
 
     // Check FIFO capacity reservation
     always @(negedge clk) begin
