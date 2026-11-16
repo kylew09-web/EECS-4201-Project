@@ -1,7 +1,8 @@
 `timescale 1ns/1ps
 
+// Setup, DUT
 module tb_prefetch_unit #(
-    parameter int LATENCY = 4
+    parameter int LATENCY = 4 // Default latency. Tested with 0, 1, 2
 );
 
     localparam int AWIDTH = 32;
@@ -30,7 +31,6 @@ module tb_prefetch_unit #(
     logic [DWIDTH-1:0] insn;
     logic [AWIDTH-1:0] insn_pc;
 
-    // Device under test
     prefetch_unit #(
         .AWIDTH(AWIDTH),
         .DWIDTH(DWIDTH),
@@ -57,14 +57,11 @@ module tb_prefetch_unit #(
         .redirect_i(redirect),
         .redirect_pc_i(redirect_pc)
     );
-
     
-    
-// Mock memory: configurable response delay
+        // Memory Model
 generate
     if (LATENCY == 0) begin : gen_zero_latency
 
-        // Immediate memory response
         assign resp_valid = req_valid;
         assign resp_addr  = req_addr;
         assign resp_data  = req_addr ^ 32'h12345678;
@@ -122,26 +119,21 @@ generate
     end
 endgenerate
 
-    
- // TEST 8: Verify redirect draining protection
-
- // TEST 8: Verify stale-response protection
+ // Constant monitors for test 7 and test 8 
 always @(posedge clk) begin
     if (!rst && test8_active) begin
 
-        // Never accept an old-path response into the FIFO.
         if (resp_valid &&
             resp_addr < 32'h0100_0400 &&
             dut.fifo_push)
             $fatal(1,
                 "TEST 8 FAILED: Old-path response entered FIFO");
 
-        // Draining must prevent FIFO writes.
+        // Draining mechanism
         if (dut.draining && dut.fifo_push)
             $fatal(1,
                 "TEST 8 FAILED: FIFO push during draining");
 
-        // Draining must prevent new memory requests.
         if (dut.draining && req_valid)
             $fatal(1,
                 "TEST 8 FAILED: Request issued during draining");
@@ -151,7 +143,7 @@ end
 
 
 
-    // Check FIFO capacity reservation
+    // Check for FIFO availability 
     always @(negedge clk) begin
         if (!rst) begin
             assert (int'(dut.fifo_count) +
@@ -161,9 +153,7 @@ end
     end
 
     
-    // -----------------------------------------
-    // TEST 7: Stale response rejection
-    // -----------------------------------------
+    // Test 7 Monitor
 
     int stale_response_count = 0;
 
@@ -175,7 +165,7 @@ end
                  resp_valid &&
                  resp_epoch != dut.epoch) begin
 
-            // An old response must never enter the FIFO
+            // Check for stale response
             assert (!dut.fifo_push)
                 else $fatal(1,
                     "TEST 7 FAILED: Stale response entered FIFO");
@@ -188,9 +178,7 @@ end
     end
 
     
-    // -----------------------------------------
-    // TEST 8: Epoch wraparound monitor
-    // -----------------------------------------
+    // Test 8 monitor
 
     logic test8_active = 0;
     int test8_old_responses = 0;
@@ -208,7 +196,6 @@ end
                 resp_addr, resp_epoch, dut.epoch
             );
 
-            // Old-path responses must never enter FIFO.
             if (dut.fifo_push) begin
                 $fatal(1,
                     "TEST 8 FAILED: Epoch wraparound accepted old PC=%h",
@@ -216,10 +203,8 @@ end
             end
         end
     end
-
-    // -----------------------------------------
+    
     // Sequential instruction scoreboard
-    // -----------------------------------------
 
     logic [AWIDTH-1:0] expected_pc;
     logic [DWIDTH-1:0] expected_insn;
@@ -239,6 +224,7 @@ end
             instruction_count = 0;
         end
         else if (redirect) begin
+            
             // Branch taken: expect instructions from new PC
             expected_pc = redirect_pc;
         end
@@ -264,6 +250,7 @@ end
     end
 
 
+    // Testing begins
     initial begin
         rst = 1;
         insn_ready = 0;
@@ -305,9 +292,7 @@ end
 
         repeat (12) @(negedge clk);
 
-        // -----------------------------------------
-        // TEST 5: Pipeline stall preservation
-        // -----------------------------------------
+        // Test 5: Pipeline stall preservation
 
         $display("TEST 5: Pipeline stall preservation");
 
@@ -354,10 +339,7 @@ end
 
         repeat (8) @(negedge clk);
 
-        
-        // -----------------------------------------
-        // TEST 6: Redirect with outstanding requests
-        // -----------------------------------------
+        // Test 6: Redirect with outstanding requests
 
         $display("TEST 6: Redirect with outstanding requests");
 
@@ -402,11 +384,6 @@ end
         repeat (12) @(negedge clk);
 
         $display("TEST 6 PASSED: Redirect completed");
-
-        
-        // Confirm that at least one stale response
-        // was observed and rejected.
-
       
 if (stale_response_count == 0) begin
     if (LATENCY == 0) begin
@@ -427,12 +404,8 @@ else begin
         stale_response_count
     );
 end
-
-
         
-        // -----------------------------------------
-        // TEST 8: Rapid redirects / epoch wraparound
-        // -----------------------------------------
+        // Test 8: Rapid redirects / epoch wraparound
 
         $display("TEST 8: Rapid redirects");
 
@@ -513,10 +486,6 @@ end
 
 test8_active = 0;
 
-      
-        // -----------------------------------------
-        // Verify fetching resumes after draining
-        // -----------------------------------------
 
         // The second redirect targeted this PC.
         if (expected_pc !== 32'h0100_0400)
