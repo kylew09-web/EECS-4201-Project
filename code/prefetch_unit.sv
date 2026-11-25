@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 
 /*
- * Module: prefetch_unit
+ * Module: prefetch_unit 
  *
  * Description:
  * Instruction prefetch controller for the RISC-V pipeline.
@@ -16,122 +16,102 @@
  */
 
 module prefetch_unit #(
-    parameter int AWIDTH = 32,
-    parameter int DWIDTH = 32,
-    parameter logic [AWIDTH-1:0] BASEADDR = 32'h0100_0000,
-    parameter int DEPTH = 4
+    parameter int AWIDTH = 32, // Instruction Address Width (PC)
+    parameter int DWIDTH = 32, // Instruction Width 
+    parameter logic [AWIDTH-1:0] BASEADDR = 32'h0100_0000, // After Reset, Starting instruction address
+    parameter int DEPTH = 4 // Max Slots in FIFO Buffer (4 as default) 
 )(
     input  logic clk, rst,
 
-    // Memory request interface
-    output logic                imem_req_valid_o,
-    output logic [AWIDTH-1:0]   imem_req_addr_o,
-    output logic                imem_req_epoch_o,
+    // DECLARATION SIGNALS \\ 
+    
+    // Requesting Memory
+    output logic                imem_req_valid_o, // New instruction requested
+    output logic [AWIDTH-1:0]   imem_req_addr_o, // PC associated with the instruction 
+    output logic                imem_req_epoch_o, // Generation bit tag
 
-    // Memory response interface
-    input  logic                imem_resp_valid_i,
-    input  logic [AWIDTH-1:0]   imem_resp_addr_i,
-    input  logic [DWIDTH-1:0]   imem_resp_data_i,
-    input  logic                imem_resp_epoch_i,
+    // Response from Memory
+    input  logic                imem_resp_valid_i, // Memory returned an instruction 
+    input  logic [AWIDTH-1:0]   imem_resp_addr_i, // PC associated with the instruction
+    input  logic [DWIDTH-1:0]   imem_resp_data_i, // Actual data
+    input  logic                imem_resp_epoch_i, // Generation bit tag
 
     // Pipeline interface
-    output logic                insn_valid_o,
-    output logic [DWIDTH-1:0]   insn_o,
-    output logic [AWIDTH-1:0]   insn_pc_o,
+    output logic                insn_valid_o, // Available
+    output logic [DWIDTH-1:0]   insn_o, // Head of FIFO buffer
+    output logic [AWIDTH-1:0]   insn_pc_o, // PC associated with the instruction
 
-    input  logic                insn_ready_i,
-    input  logic                redirect_i,
-    input  logic [AWIDTH-1:0]   redirect_pc_i
+    input  logic                insn_ready_i, // Pipeline ready to accept
+    input  logic                redirect_i, // Pipeline need redirect
+    input  logic [AWIDTH-1:0]   redirect_pc_i // New address after redirect to fetch
 );
+    
+    // Internal registers and signals \\
+    
+    localparam int COUNT_WIDTH = $clog2(DEPTH + 1); // Bit representation of FIFO depth; +1 for empty and full FIFO
 
-    // -----------------------------------------
-    // Internal registers and signals
-    // -----------------------------------------
+    // Prefetch PC
+    logic [AWIDTH-1:0] prefetch_pc; // Points to the next instruction address 
 
-    localparam int COUNT_WIDTH = $clog2(DEPTH + 1);
+    // In flight Counter
+    logic [COUNT_WIDTH-1:0] in_flight; // Counter to track how many instructions returned 
 
-    // Address of the next instruction request
-    logic [AWIDTH-1:0] prefetch_pc;
+    // Epoch Bit
+    logic epoch; // Distinguish instructions belonging to different execution path
 
-    // Number of requests awaiting responses
-    logic [COUNT_WIDTH-1:0] in_flight;
-
-    // Current instruction generation
-    logic epoch;
-
-    // Wait for old memory requests to finish after a redirect.
-    logic draining;
+    // Drainage
+    logic draining; // 1. No new instructions requested, 2. Returned instruction discarded as they arrive, 3. IFC decrease incrementally, 4. Prefetchinfg resumes after counter hits 0 
 
     // Memory request control
-    logic send_req;
+    logic send_req; // Makes Decision gathering all information from other components
 
     // FIFO signals
-    logic fifo_empty;
+    logic fifo_empty; 
     logic fifo_full;
-    logic [COUNT_WIDTH-1:0] fifo_count;
+    logic [COUNT_WIDTH-1:0] fifo_count; // Number of instructions in FIFO buffer
 
-    logic fifo_push;
-    logic fifo_pop;
-    logic fifo_clear;
+    logic fifo_push; // Insert an instruction
+    logic fifo_pop; // Remove oldest instruction 
+    logic fifo_clear; // Clear everything in buffer
 
-    logic [DWIDTH-1:0] fifo_head_insn;
-    logic [AWIDTH-1:0] fifo_head_pc;
+    logic [DWIDTH-1:0] fifo_head_insn; // Oldest instruction
+    logic [AWIDTH-1:0] fifo_head_pc; // PC oldest instruction 
 
-    // Total reserved FIFO capacity
-    int unsigned reserved_slots;
+    int unsigned reserved_slots; // IFC slots (occupied + outstanding) 
 
-    // -----------------------------------------
-    // Memory request generation
-    // -----------------------------------------
-
-    // FIFO entries plus outstanding requests
-    // must never exceed the FIFO depth.
-    always_comb begin
+    // Memory request generation \\
+    always_comb begin                      // Reserved Slot = FIFO buffer count + In flight Count 
         reserved_slots = int'(fifo_count)
                        + int'(in_flight);
     end
 
-    // Memory accepts one request per cycle.
-    // Do not issue requests during reset or redirect.
-    
-    // Do not issue new requests while draining
-    // outstanding requests from an old path.
-    assign send_req = !rst &&
-                      !redirect_i &&
-                      !draining &&
-                      (reserved_slots < DEPTH);
+    // Four Conditions to sending a request 
+    assign send_req = !rst &&                   // Do not fetch during reset
+                      !redirect_i &&            // Do not request instruction from invalid path 
+                      !draining &&              // Wait for old request to discard
+        (reserved_slots < DEPTH);               // Ensure enough slots are available           
 
+    // Request to memory 
+    assign imem_req_valid_o = send_req; // Requesting instruction 
+    assign imem_req_addr_o  = prefetch_pc; // Address of instruction 
+    assign imem_req_epoch_o = epoch; // Execution generation the request belongs to 
 
-
-    assign imem_req_valid_o = send_req;
-    assign imem_req_addr_o  = prefetch_pc;
-    assign imem_req_epoch_o = epoch;
-
-    // -----------------------------------------
-    // Prefetch PC and epoch control
-    // -----------------------------------------
-
+    // Prefetch PC and epoch control \\ 
     always_ff @(posedge clk) begin
-        if (rst) begin
-            prefetch_pc <= BASEADDR;
-            epoch       <= 1'b0;
+        if (rst) begin                             
+            prefetch_pc <= BASEADDR;      // Reset
+            epoch       <= 1'b0;          // prefetch PC returns to starting address epoch bit toggled to 0 
         end
         else if (redirect_i) begin
-            // Restart fetching from branch target.
-            prefetch_pc <= redirect_pc_i;
-
-            // Invalidate responses from old path.
-            epoch <= ~epoch;
+            prefetch_pc <= redirect_pc_i; // Jump or Branch redirect 
+            epoch <= ~epoch;              // Epoch bit toggles 
         end
         else if (send_req) begin
-            // Each RV32 instruction is 4 bytes.
-            prefetch_pc <= prefetch_pc + AWIDTH'(4);
+            prefetch_pc <= prefetch_pc + AWIDTH'(4); // Normal function: instructions are four byte long, request advances prefetch by four bytes 
         end
     end
-
-    // -----------------------------------------
-    // In-flight request counter
-    // -----------------------------------------
+    
+    // In-flight request counter \\
 
     // A request increments the counter.
     // A response decrements it, even if stale.
@@ -147,11 +127,11 @@ module prefetch_unit #(
         end
         else begin
             case ({send_req, imem_resp_valid_i})
-
+                
                 2'b10: begin
                     in_flight <= in_flight + 1'b1;
                 end
-
+                
                 2'b01: begin
                     in_flight <= in_flight - 1'b1;
                 end
