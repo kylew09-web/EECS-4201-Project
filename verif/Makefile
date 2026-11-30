@@ -1,3 +1,4 @@
+
 # ==============================================================================
 # RISC-V VERIFICATION MAKEFILE (.x Files Only)
 # ==============================================================================
@@ -27,51 +28,74 @@ MEM_FILE  := $(if $(TEST),$(TEST_DIR)/$(TEST).x,$(TEST_DIR)/default.x)
 FULL_PATH := $(TESTS_BASE_DIR)/$(MEM_FILE)
 MEM_NAME  := $(basename $(notdir $(MEM_FILE)))
 
-# Find ALL subdirectories inside verif/tests/
+# Find all subdirectories inside verif/tests/
 ALL_TEST_DIRS := $(notdir $(patsubst %/,%,$(wildcard $(TESTS_BASE_DIR)/*/)))
 
-# Line count logic for dynamic allocation
+# Count the instructions in the selected test file
 LINE_COUNT := $(strip $(shell [ -f "$(FULL_PATH)" ] && grep -c '[^[:space:]]' "$(FULL_PATH)" || echo 0))
 
-# Automatically collect all .sv files in design/code/
+# Collect all SystemVerilog files from the code folder
 DESIGN_SRCS := $(wildcard $(DESIGN_DIR)/*.sv)
 
-# Automatically inspect hut.sv for signals before compiling
-HAS_STALL := $(shell grep -E -q '\bstall\b'  path/to/hut.sv && echo "-DHAS_STALL_SIGNAL")
-HAS_FLUSH := $(shell grep -E -q '\bflush\b'  path/to/hut.sv && echo "-DHAS_FLUSH_SIGNAL")
-
-EXTRA_FLAGS += $(HAS_FLUSH) $(HAS_STALL)
-
-.PHONY: all clean help run run-all sim sim-all $(SIM_DIR)
+.PHONY: all clean help run run-all sim sim-all compile-tb $(SIM_DIR)
 
 all: sim-all
 
 $(SIM_DIR):
 	@mkdir -p $(SIM_DIR)
 
-# --- AUTOMATIC TESTBENCH SELECTION ---
-ifeq ($(findstring insn-bmarks,$(TEST_DIR)),insn-bmarks)
-    TB_SRC := $(VERIF_DIR)/rv_official_tb.sv
-    TOP_MODULE := rv_official_tb
-else
-    TB_SRC := $(VERIF_DIR)/top_tb.sv
-    TOP_MODULE := top_tb
+
+# ==============================================================================
+# TESTBENCH SELECTION
+# ==============================================================================
+
+# Use one main testbench for all processor tests
+TB_SRC := $(VERIF_DIR)/top_tb.sv
+TOP_MODULE := top_tb
+
+# Official RISC-V tests use x3 for pass/fail checking
+# Custom benchmarks use x1 or x15
+ifeq ($(TEST_DIR),insn-bmarks)
+    EXTRA_FLAGS += -DOFFICIAL_TEST
 endif
 
-# Find rv_core.sv path dynamically inside DESIGN_DIR
+
+# ==============================================================================
+# PROCESSOR SIGNAL DETECTION
+# ==============================================================================
+
+# Find the processor source file
 RV_CORE_FILE := $(shell find $(DESIGN_DIR) -name "rv_core.sv" -o -name "*rv_core*.v*" | head -n 1)
 
-# Check rv_core for declarations of 'stall' and 'flush'
+# Check whether the processor has stall and flush signals
 HAS_STALL := $(shell grep -E -q '\b(logic|wire|reg|input|output)\s+.*?\bstall\b' $(RV_CORE_FILE) 2>/dev/null && echo "-DHAS_STALL_SIGNAL")
 HAS_FLUSH := $(shell grep -E -q '\b(logic|wire|reg|input|output)\s+.*?\b(flush|squash)\b' $(RV_CORE_FILE) 2>/dev/null && echo "-DHAS_FLUSH_SIGNAL")
 
 EXTRA_FLAGS += $(HAS_STALL) $(HAS_FLUSH)
+
+
+# ==============================================================================
+# PREFETCH AND MEMORY SETTINGS
+# ==============================================================================
+
+# Instruction memory latency
 IMEM_LATENCY ?= 0
 EXTRA_FLAGS += -DIMEM_LATENCY=$(IMEM_LATENCY)
-PF_DEPTH ?= 4
-EXTRA_FLAGS  += -DPF_DEPTH=$(PF_DEPTH)
 
-# --- VERILATOR BUILD ---
+# Prefetch FIFO depth
+PF_DEPTH ?= 4
+EXTRA_FLAGS += -DPF_DEPTH=$(PF_DEPTH)
+
+# Simulation timeout
+# Increase this value for tests with high memory latency
+SIM_TIMEOUT ?= 500000
+EXTRA_FLAGS += -DTIMEOUT=$(SIM_TIMEOUT)
+
+
+# ==============================================================================
+# VERILATOR BUILD
+# ==============================================================================
+
 compile-tb: $(SIM_DIR)
 	@if [ "$(QUIET_BUILD)" != "1" ]; then \
 		echo "------------------------------------------------------------"; \
@@ -81,8 +105,6 @@ compile-tb: $(SIM_DIR)
 		echo "------------------------------------------------------------"; \
 	fi
 	@$(VERILATOR) -sv --cc --exe $(EXTRA_FLAGS) \
-		--timing \
-		--trace \
 		--timescale 1ns/1ps \
 		-I$(DESIGN_DIR) \
 		-I$(VERIF_DIR) \
@@ -100,7 +122,11 @@ compile-tb: $(SIM_DIR)
 		-MAKEFLAGS "-s --no-print-directory" \
 		--build -o Vtop_tb
 
-# --- SIMULATION EXECUTION ---
+
+# ==============================================================================
+# SIMULATION EXECUTION
+# ==============================================================================
+
 run: compile-tb
 	@LOG_FILE="$(VERIF_DIR)/_results.txt"; \
 	$(OBJ_DIR)/Vtop_tb > sim_out.tmp 2>&1; \
@@ -123,7 +149,11 @@ run: compile-tb
 		if [ -f "$$vcd" ]; then mv "$$vcd" $(SIM_DIR)/$(MEM_NAME).vcd; break; fi; \
 	done
 
-# Runs all .x files in a target TEST_DIR folder
+
+# ==============================================================================
+# RUN ALL TESTS IN ONE FOLDER
+# ==============================================================================
+
 run-all: $(SIM_DIR)
 ifeq ($(TEST_DIR),)
 	@$(MAKE) sim-all
@@ -143,7 +173,11 @@ else
 	done
 endif
 
-# --- SIMULATION TARGETS ---
+
+# ==============================================================================
+# SIMULATION TARGETS
+# ==============================================================================
+
 sim:
 ifndef TEST_DIR
 	$(error TEST_DIR is required. Usage: make sim TEST_DIR=<folder> [TEST=<test_name>] [DT=1])
@@ -153,6 +187,7 @@ endif
 	else \
 		$(MAKE) run TEST_DIR=$(TEST_DIR) TEST=$(TEST) DT=$(DT) QUIET_BUILD=1; \
 	fi
+
 
 sim-all:
 	@echo "------------------------------------------------------------"
@@ -164,11 +199,12 @@ sim-all:
 		mv obj_dir obj_dir_$$dir; \
 	done
 
+
 # ==============================================================================
-# STANDALONE TESTBENCH RUNNER (Isolates single testbenches without hardcoding HUTs)
+# STANDALONE TESTBENCH RUNNER
 # ==============================================================================
 
-# Unique prefix prevents conflicts with existing run rules (e.g., make tb-template_tb)
+# Run individual testbenches without changing the main processor testbench
 tb-%: $(SIM_DIR)
 	@echo "------------------------------------------------------------"
 	@echo "Compiling and running dynamic testbench: $*"
@@ -178,9 +214,7 @@ tb-%: $(SIM_DIR)
 		echo "ERROR: Testbench file $(VERIF_DIR)/$*.sv does not exist!"; \
 		exit 1; \
 	fi
-	
-	@# -y and +librescan forces Verilator to dynamically find and extract
-	@# ONLY the hardware files needed by your testbench out of the code dir.
+
 	$(VERILATOR) --binary -sv \
 		--timing \
 		--trace \
@@ -193,10 +227,10 @@ tb-%: $(SIM_DIR)
 		$(VERIF_DIR)/$*.sv \
 		--Mdir $(OBJ_DIR)_$* \
 		-o V$*
-	
+
 	@echo "Executing simulation..."
 	$(OBJ_DIR)_$*/V$*
-	
+
 	@for vcd in $*.vcd dump.vcd wave.vcd; do \
 		if [ -f "$$vcd" ]; then \
 			mv "$$vcd" $(SIM_DIR)/$*.vcd; \
@@ -206,12 +240,21 @@ tb-%: $(SIM_DIR)
 	done
 
 
+# ==============================================================================
+# CLEAN BUILD FILES
+# ==============================================================================
+
 clean:
 	@echo "Cleaning artifacts..."
 	rm -rf $(OBJ_DIR) $(SIM_DIR)
 	rm -f $(VERIF_DIR)/_results.txt
 	rm -f *.vcd
 	rm -rf -f obj_dir*
+
+
+# ==============================================================================
+# HELP
+# ==============================================================================
 
 help:
 	@echo ""
@@ -222,4 +265,3 @@ help:
 	@echo "  make sim TEST_DIR=<folder_name> TEST=<name>    (Runs tests/<folder_name>/<name>.x)"
 	@echo "  make clean                                     (Deletes obj_dir, Sim, results, and wave outputs)"
 	@echo ""
-	
