@@ -77,8 +77,6 @@ module prefetch_unit #(
     logic [DWIDTH-1:0] fifo_head_insn;
     logic [AWIDTH-1:0] fifo_head_pc;
 
-    // Total reserved FIFO capacity
-    int unsigned reserved_slots;
 
     // -----------------------------------------
     // Memory request generation
