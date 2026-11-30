@@ -1,0 +1,46 @@
+name: Prefetch Verification
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  prefetch-tests:
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        drain: [0, 1]
+        latency: [4, 50]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Verilator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator g++ make
+          verilator --version
+
+      - name: Compile prefetch testbench
+        run: |
+          verilator --binary --timing --assert -Wno-fatal \
+            -Icode \
+            --top-module tb_prefetch_unit \
+            "-GPF_DRAIN=1'b${{ matrix.drain }}" \
+            -GLATENCY=${{ matrix.latency }} \
+            --Mdir obj_ci \
+            code/prefetch_fifo.sv \
+            code/prefetch_unit.sv \
+            verif/tb_prefetch_unit.sv
+
+      - name: Run prefetch verification
+        run: |
+          set -o pipefail
+          ./obj_ci/Vtb_prefetch_unit | tee test.log
+          grep -q "ALL BASIC TESTS PASSED" test.log

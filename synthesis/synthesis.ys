@@ -10,6 +10,8 @@ read_slang -Icode \
     code/decode.sv \
     code/execute.sv \
     code/fetch.sv \
+    code/prefetch_unit.sv \
+    code/prefetch_fifo.sv \
     code/igen.sv \
     code/main_memory.sv \
     code/memory.sv \
@@ -36,4 +38,4 @@ read_slang -Icode \
     setundef -zero
     write_verilog synth.v
     write_json synth.json
-    stat
+    stat -liberty synthesis/sky130nm.lib
