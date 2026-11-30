@@ -84,22 +84,15 @@ module prefetch_unit #(
     // Memory request generation
     // -----------------------------------------
 
-    // FIFO entries plus outstanding requests
-    // must never exceed the FIFO depth.
-    always_comb begin
-        reserved_slots = int'(fifo_count)
-                       + int'(in_flight);
-    end
+    // Slots already promised: FIFO entries + requests still in memory.
+    // A pop this cycle frees a slot now, so it is credited straight away.
+    int unsigned reserved_slots;
+    assign reserved_slots = int'(fifo_count) + int'(in_flight) - int'(fifo_pop);
 
-    // Memory accepts one request per cycle.
-    // Do not issue requests during reset or redirect.
-    
-    // Do not issue new requests while draining
-    // outstanding requests from an old path.
-    assign send_req = !rst &&
-                      !redirect_i &&
-                      !draining &&
-                      (reserved_slots < DEPTH);
+    // Send only if the response will have a slot, never on a redirect
+    // cycle, and not while old-path requests are still draining.
+    assign send_req = !rst && !redirect_i && !draining
+                    && (reserved_slots < DEPTH);
 
 
 
@@ -111,23 +104,18 @@ module prefetch_unit #(
     // Prefetch PC and epoch control
     // -----------------------------------------
 
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            prefetch_pc <= BASEADDR;
-            epoch       <= 1'b0;
-        end
-        else if (redirect_i) begin
-            // Restart fetching from branch target.
-            prefetch_pc <= redirect_pc_i;
-
-            // Invalidate responses from old path.
-            epoch <= ~epoch;
-        end
-        else if (send_req) begin
-            // Each RV32 instruction is 4 bytes.
-            prefetch_pc <= prefetch_pc + AWIDTH'(4);
-        end
+    // Prefetch PC: address of the next request. It moves
+    // only when a request actually goes out, so a blocked cycle never skips an instruction
+    always_ff @(posedge clk) begin : prefetch_pc_reg
+        if (rst)            prefetch_pc <= BASEADDR;
+        else if (redirect_i) prefetch_pc <= redirect_pc_i;
+        else if (send_req)   prefetch_pc <= refetch_pc + AWIDTH'(4);
     end
+
+    //Epoch flips on every redirect so old path responses can be dropped
+    always_ff @(posedge clk) begin : epoch_reg
+    if(rst)         epoch <= 1'b0;
+    else if (redirect_i) epoch <= ~epoch;
 
     // -----------------------------------------
     // In-flight request counter
