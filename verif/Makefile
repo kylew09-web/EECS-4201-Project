@@ -13,7 +13,7 @@ OBJ_DIR        := $(VERIF_DIR)/obj_dir
 VERILATOR ?= verilator
 
 # Tracing Flags: Pass DT=1 or DT=2 on CLI
-TRACE_FLAGS := --trace --timing
+TRACE_FLAGS := --trace --timing --assert
 ifeq ($(DT),1)
     TRACE_FLAGS += --trace-max-array 4096 --trace-max-width 32
 else ifeq ($(DT),2)
@@ -37,9 +37,6 @@ LINE_COUNT := $(strip $(shell [ -f "$(FULL_PATH)" ] && grep -c '[^[:space:]]' "$
 DESIGN_SRCS := $(wildcard $(DESIGN_DIR)/*.sv)
 
 # Automatically inspect hut.sv for signals before compiling
-HAS_STALL := $(shell grep -E -q '\bstall\b'  path/to/hut.sv && echo "-DHAS_STALL_SIGNAL")
-HAS_FLUSH := $(shell grep -E -q '\bflush\b'  path/to/hut.sv && echo "-DHAS_FLUSH_SIGNAL")
-
 EXTRA_FLAGS += $(HAS_FLUSH) $(HAS_STALL)
 
 .PHONY: all clean help run run-all sim sim-all $(SIM_DIR)
@@ -61,15 +58,21 @@ endif
 # Find rv_core.sv path dynamically inside DESIGN_DIR
 RV_CORE_FILE := $(shell find $(DESIGN_DIR) -name "rv_core.sv" -o -name "*rv_core*.v*" | head -n 1)
 
-# Check rv_core for declarations of 'stall' and 'flush'
-HAS_STALL := $(shell grep -E -q '\b(logic|wire|reg|input|output)\s+.*?\bstall\b' $(RV_CORE_FILE) 2>/dev/null && echo "-DHAS_STALL_SIGNAL")
-HAS_FLUSH := $(shell grep -E -q '\b(logic|wire|reg|input|output)\s+.*?\b(flush|squash)\b' $(RV_CORE_FILE) 2>/dev/null && echo "-DHAS_FLUSH_SIGNAL")
+
+RV_CORE_FILE := $(DESIGN_DIR)/rv_core.sv
+
+HAS_STALL := $(shell grep -Eq '\bstall\b' $(RV_CORE_FILE) && echo "-DHAS_STALL_SIGNAL")
+HAS_FLUSH := $(shell grep -Eq '\b(flush|squash)\b' $(RV_CORE_FILE) && echo "-DHAS_FLUSH_SIGNAL")
 
 EXTRA_FLAGS += $(HAS_STALL) $(HAS_FLUSH)
+
+# Check rv_core for declarations of 'stall' and 'flush'
 IMEM_LATENCY ?= 0
 EXTRA_FLAGS += -DIMEM_LATENCY=$(IMEM_LATENCY)
 PF_DEPTH ?= 4
 EXTRA_FLAGS  += -DPF_DEPTH=$(PF_DEPTH)
+PF_DRAIN ?= 1
+EXTRA_FLAGS += -DPF_DRAIN=$(PF_DRAIN)
 
 # --- VERILATOR BUILD ---
 compile-tb: $(SIM_DIR)

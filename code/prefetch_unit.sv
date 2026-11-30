@@ -19,7 +19,9 @@ module prefetch_unit #(
     parameter int AWIDTH = 32,
     parameter int DWIDTH = 32,
     parameter logic [AWIDTH-1:0] BASEADDR = 32'h0100_0000,
-    parameter int DEPTH = 4
+    parameter int DEPTH = 4,
+    parameter bit PF_DRAIN = 1'b1 // edits
+
 )(
     input  logic clk, rst,
 
@@ -59,7 +61,10 @@ module prefetch_unit #(
     // Current instruction generation
     logic epoch;
 
-    // Wait for old memory requests to finish after a redirect.
+    // Number of outstanding requests from invalidated paths.
+    logic [COUNT_WIDTH-1:0] stale_pending; // edits
+
+    // Indicates whether new requests must wait for stale responses.
     logic draining;
 
     // Memory request control
@@ -77,17 +82,18 @@ module prefetch_unit #(
     logic [DWIDTH-1:0] fifo_head_insn;
     logic [AWIDTH-1:0] fifo_head_pc;
 
-    // Total reserved FIFO capacity
-    int unsigned reserved_slots;
-
     // -----------------------------------------
     // Memory request generation
     // -----------------------------------------
 
     // Slots already promised: FIFO entries + requests still in memory.
     // A pop this cycle frees a slot now, so it is credited straight away.
+
     int unsigned reserved_slots;
-    assign reserved_slots = int'(fifo_count) + int'(in_flight) - int'(fifo_pop);
+
+    assign reserved_slots = int'(fifo_count)
+                          + int'(in_flight)
+                          - int'(fifo_pop);
 
     // Send only if the response will have a slot, never on a redirect
     // cycle, and not while old-path requests are still draining.
@@ -121,13 +127,8 @@ module prefetch_unit #(
     // In-flight request counter
     // -----------------------------------------
 
-    // A request increments the counter.
-    // A response decrements it, even if stale.
-    // Simultaneous request and response:
-    // no net change.
-    //
-    // Redirect does not reset the counter
-    // because old requests still return.
+    // Total outstanding memory requests, including both
+    // current-path and stale requests awaiting responses.
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -152,53 +153,52 @@ module prefetch_unit #(
         end
     end
 
-    
+
     // -----------------------------------------
     // Redirect draining control
     // -----------------------------------------
 
-    // After a redirect, wait until all requests
-    // from previous execution paths have returned.
-    //
-    // The in-flight counter continues tracking
-    // responses during draining.
+    // Memory returns responses in request order.
+    // After a redirect, all outstanding requests
+    // belong to invalidated execution paths.
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            draining <= 1'b0;
+            stale_pending <= '0;
         end
         else if (redirect_i) begin
+
             // Account for a response arriving on
             // the same cycle as the redirect.
-            draining <= (in_flight >
-                         (imem_resp_valid_i ? 1 : 0));
-        end
-        else if (draining &&
-                 imem_resp_valid_i &&
-                 in_flight == 1) begin
+            stale_pending <= in_flight
+                        - COUNT_WIDTH'(imem_resp_valid_i);
 
-            // The final old response has returned.
-            draining <= 1'b0;
+        end
+        else if (imem_resp_valid_i &&
+                stale_pending != '0) begin
+
+            stale_pending <= stale_pending - 1'b1;
+
         end
     end
+
+    // Draining is a compile-time selectable policy.
+    assign draining = PF_DRAIN &&
+                    (stale_pending != '0);
 
 
     // -----------------------------------------
     // FIFO control
     // -----------------------------------------
 
-    // Push only responses from current epoch.
-    // Old-path instructions are discarded.
-    
-    // Only accept responses when not draining.
-    // This prevents epoch wraparound from
-    // accepting instructions from an old path.
+    // Accept only responses belonging to the current path.
+    // The stale counter also protects against epoch wraparound.
 
     assign fifo_push = imem_resp_valid_i &&
-                       (imem_resp_epoch_i == epoch) &&
-                       !draining &&
-                       !redirect_i &&
-                       !rst;
+                   (stale_pending == '0) &&
+                   (imem_resp_epoch_i == epoch) &&
+                   !redirect_i &&
+                   !rst;
 
 
     // Instruction is valid when FIFO is not empty.
@@ -248,6 +248,57 @@ module prefetch_unit #(
         .head_insn_o(fifo_head_insn),
         .head_pc_o(fifo_head_pc)
     );
+
+// -----------------------------------------
+// Verification assertions
+// -----------------------------------------
+
+`ifndef SYNTHESIS
+
+always @(posedge clk) begin
+    if (!rst) begin
+
+        // FIFO capacity must never be exceeded.
+        assert (int'(fifo_count) +
+                int'(in_flight) <= DEPTH)
+            else $fatal(1, "FIFO capacity exceeded");
+
+        // Stale requests are a subset of outstanding requests.
+        assert (stale_pending <= in_flight)
+            else $fatal(1, "Invalid stale request count");
+
+        // A response must correspond to a request.
+        assert (!imem_resp_valid_i ||
+                in_flight != 0 || send_req)
+            else $fatal(1, "Unexpected memory response");
+
+        // Stale responses must never enter the FIFO.
+        assert (!(fifo_push && stale_pending != 0))
+            else $fatal(1, "Stale response accepted");
+
+        // Redirect must prevent requests and FIFO writes.
+        assert (!(redirect_i && (send_req || fifo_push)))
+            else $fatal(1, "Operation during redirect");
+
+        // Draining must prevent new memory requests.
+        assert (!(draining && send_req))
+            else $fatal(1, "Request issued during draining");
+
+        // FIFO overflow protection.
+        assert (!(fifo_full && fifo_push && !fifo_pop))
+            else $fatal(1, "FIFO overflow");
+
+    end
+end
+
+`endif
+
+
+
+
+
+
+
 
 endmodule : prefetch_unit
 
