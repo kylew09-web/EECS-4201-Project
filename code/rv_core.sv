@@ -14,6 +14,10 @@
     `define IMEM_LATENCY 0
 `endif
 
+`ifndef DMEM_LATENCY
+    `define DMEM_LATENCY 0
+`endif
+
 `ifndef PF_DEPTH
         `define PF_DEPTH 4
  `endif
@@ -39,6 +43,7 @@ module rv_core #(
     logic [DWIDTH-1:0] f_insn;
     logic f_valid, fetch_ready;
     logic stall, flush;
+    logic mem_stall, dmem_done;   // memory stage waiting / access finished
     logic jump_branch;
     assign jump_branch = `D_X[`PCSEL] && e_brtaken; // unchanged logic
    
@@ -318,6 +323,7 @@ module rv_core #(
         .DWIDTH(32),
         .OWIDTH(2),
         .LATENCY(`IMEM_LATENCY),
+         .DLATENCY(`DMEM_LATENCY),
         .BASE_ADDR(32'h01000000)
         ) memory1 (
         .clk(clk),
@@ -334,7 +340,8 @@ module rv_core #(
         .funct3_i(m_funct3),
         .memren_i(`X_M[`MEMREN]),
         .memwren_i(`X_M[`MEMWREN]),
-        .data_o(m_data_o)
+        .data_o(m_data_o),
+        .dmem_done_o(dmem_done)
     );
 
     // ---------- M/W PIPELINE REGISTER ---------- //

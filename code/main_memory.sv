@@ -12,7 +12,8 @@ module main_memory #(
     parameter int DWIDTH = 32,
     parameter int LINECOUNT = 1000,
     parameter logic [31:0] BASE_ADDR = 32'h01000000,
-    parameter int LATENCY = 0 //new parameter LATENCY
+    parameter int LATENCY = 0, //new parameter LATENCY
+    parameter int DLATENCY = 0 // data-port latency (memory stage)
 ) (
     input  logic clk,
     input  logic rst,
@@ -33,7 +34,8 @@ module main_memory #(
     output logic [AWIDTH-1:0]  imem_resp_addr_o,
     output logic [DWIDTH-1:0]  imem_resp_data_o,
     output logic               imem_resp_epoch_o,
-    output logic [DWIDTH-1:0] data_o
+    output logic [DWIDTH-1:0] data_o,
+    output logic                dmem_done_o //load/store finished this cycle
 );
 
     // Fixed memory depth for synthesis
@@ -123,27 +125,42 @@ module main_memory #(
     logic [AWIDTH-1:0] address;
     assign address = addr_i >> $clog2(AWIDTH/8);
 
-    //---------- Memory Data Read ----------//
+      //---------- Data port: DLATENCY-cycle access ----------//
+    // A load/store stays in the memory stage until dmem_done_o.
+    logic dmem_access;
+    assign dmem_access = memren_i || memwren_i;
 
-    always_comb begin
-        data_o = '0;
-
-        if (rst) begin
-            data_o = '0;
+    generate
+        if (DLATENCY == 0) begin : g_data_no_delay
+            // Stage 2 behaviour's which is combinational read, finishes immediately
+            assign dmem_done_o = dmem_access;
+            assign data_o      = (memren_i && !rst) ? main_memory[address] : '0;
         end
-        else if (memren_i) begin
-            data_o = main_memory[address];
+        else begin : g_data_delay
+            logic [$clog2(DLATENCY+1)-1:0] dcount;   // cycles this access has waited
+            logic [DWIDTH-1:0]             rdata_q;  // sequential (registered) read
+
+            assign dmem_done_o = dmem_access && (dcount == DLATENCY);
+            assign data_o      = rdata_q;
+
+            always_ff @(posedge clk) begin : data_wait_counter
+                if (rst || !dmem_access || dmem_done_o) dcount <= '0;
+                else                                     dcount <= dcount + 1'b1;
+            end
+
+            always_ff @(posedge clk) begin : data_read_reg
+                if (memren_i) rdata_q <= main_memory[address];
+            end
         end
-    end
+    endgenerate
 
-    //---------- Memory Data Write -
-
+    //---------- Memory Data Write ----------//
+    // Write once, in the cycle the access completes
     always_ff @(posedge clk) begin
-        if (memwren_i) begin
+        if (memwren_i && dmem_done_o) begin
             for (int i = 0; i < (DWIDTH/8); i++) begin
                 if (bytelane_i[i]) begin
-                    main_memory[address][(i*8) +: 8]
-                        <= data_i[(i*8) +: 8];
+                    main_memory[address][(i*8) +: 8] <= data_i[(i*8) +: 8];
                 end
             end
         end
