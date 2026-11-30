@@ -109,14 +109,14 @@ module prefetch_unit #(
     always_ff @(posedge clk) begin : prefetch_pc_reg
         if (rst)            prefetch_pc <= BASEADDR;
         else if (redirect_i) prefetch_pc <= redirect_pc_i;
-        else if (send_req)   prefetch_pc <= refetch_pc + AWIDTH'(4);
+        else if (send_req)   prefetch_pc <= prefetch_pc + AWIDTH'(4);
     end
 
     //Epoch flips on every redirect so old path responses can be dropped
     always_ff @(posedge clk) begin : epoch_reg
     if(rst)         epoch <= 1'b0;
     else if (redirect_i) epoch <= ~epoch;
-
+    end
     // -----------------------------------------
     // In-flight request counter
     // -----------------------------------------
