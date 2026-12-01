@@ -14,7 +14,7 @@ OBJ_DIR        := $(VERIF_DIR)/obj_dir
 VERILATOR ?= verilator
 
 # Tracing Flags: Pass DT=1 or DT=2 on CLI
-TRACE_FLAGS := --trace --timing
+TRACE_FLAGS := --trace --timing --assert
 ifeq ($(DT),1)
     TRACE_FLAGS += --trace-max-array 4096 --trace-max-width 32
 else ifeq ($(DT),2)
@@ -85,6 +85,8 @@ EXTRA_FLAGS += -DIMEM_LATENCY=$(IMEM_LATENCY)
 # Prefetch FIFO depth
 PF_DEPTH ?= 4
 EXTRA_FLAGS += -DPF_DEPTH=$(PF_DEPTH)
+PF_DRAIN ?= 1
+EXTRA_FLAGS += -DPF_DRAIN=$(PF_DRAIN)
 
 # Simulation timeout
 # Increase this value for tests with high memory latency
