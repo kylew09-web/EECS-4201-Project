@@ -111,4 +111,21 @@ parameter logic [31:0] ZERO = 32'd0;
 `define WB_PC4 2'b10
 `define WB_IMM 2'b11
 
+// Compile-time instruction prefetch configuration
+`ifndef IMEM_LATENCY
+    `define IMEM_LATENCY 0
+`endif
+
+`ifndef PF_DEPTH
+    `define PF_DEPTH 4
+`endif
+
+`ifndef PF_DRAIN
+    `define PF_DRAIN 1
+`endif
+
+`ifndef DMEM_LATENCY
+    `define DMEM_LATENCY 0
+`endif
+
 `endif

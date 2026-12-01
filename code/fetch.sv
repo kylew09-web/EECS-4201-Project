@@ -10,7 +10,8 @@ module fetch #(
     parameter int DWIDTH   = 32,
     parameter int AWIDTH   = 32,
     parameter int BASEADDR = 32'h01000000,
-    parameter int PF_DEPTH = 4
+    parameter int PF_DEPTH = 4,
+    parameter bit PF_DRAIN = 1'b1
 )(
     input  logic              clk,
     input  logic              rst,
@@ -37,7 +38,9 @@ module fetch #(
 
    prefetch_unit #(
 .AWIDTH(AWIDTH), .DWIDTH(DWIDTH),
-.BASEADDR(BASEADDR), .DEPTH(PF_DEPTH)
+.BASEADDR(BASEADDR), .DEPTH(PF_DEPTH),
+.PF_DRAIN(PF_DRAIN)
+
    ) pf (
         .clk(clk), .rst(rst),
         .imem_req_valid_o (imem_req_valid_o),

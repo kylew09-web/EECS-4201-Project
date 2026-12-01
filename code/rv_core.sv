@@ -10,17 +10,6 @@
 
 `include "constants.svh"
 
-`ifndef IMEM_LATENCY
-    `define IMEM_LATENCY 0
-`endif
-
-`ifndef DMEM_LATENCY
-    `define DMEM_LATENCY 0
-`endif
-
-`ifndef PF_DEPTH
-        `define PF_DEPTH 4
- `endif
     
 
 module rv_core #(
@@ -64,7 +53,8 @@ module rv_core #(
     fetch #(
         .AWIDTH(32), .DWIDTH(32),
         .BASEADDR(32'h01000000),
-        .PF_DEPTH(`PF_DEPTH)
+        .PF_DEPTH(`PF_DEPTH),
+        .PF_DRAIN(1'(`PF_DRAIN))
     ) fetch1 (
         .clk(clk), .rst(reset),
         .ready_i(fetch_ready),
