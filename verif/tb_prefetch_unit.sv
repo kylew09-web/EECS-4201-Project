@@ -1,12 +1,15 @@
 `timescale 1ns/1ps
 
 module tb_prefetch_unit #(
-    parameter int LATENCY = 4
+    parameter int LATENCY = 4,
+    parameter bit PF_DRAIN = 1'b1 // edit
 );
 
     localparam int AWIDTH = 32;
     localparam int DWIDTH = 32;
     localparam int DEPTH = 4;
+    localparam int WAIT_CYCLES = 2 * (LATENCY + DEPTH + 2);
+
     localparam logic [31:0] BASEADDR = 32'h0100_0000;
 
     logic clk = 0;
@@ -35,7 +38,8 @@ module tb_prefetch_unit #(
         .AWIDTH(AWIDTH),
         .DWIDTH(DWIDTH),
         .BASEADDR(BASEADDR),
-        .DEPTH(DEPTH)
+        .DEPTH(DEPTH),
+        .PF_DRAIN(PF_DRAIN)
     ) dut (
         .clk(clk),
         .rst(rst),
@@ -195,6 +199,27 @@ end
     logic test8_active = 0;
     int test8_old_responses = 0;
 
+    int test8_overlap_requests = 0;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            test8_overlap_requests <= 0;
+        end
+        else if (test8_active &&
+                !redirect &&
+                req_valid &&
+                dut.stale_pending != 0) begin
+
+            test8_overlap_requests <=
+                test8_overlap_requests + 1;
+
+            $display(
+                "TEST 8: New request issued while stale requests remain. PC=%h",
+                req_addr
+            );
+        end
+    end
+
     always @(posedge clk) begin
         if (test8_active && !rst && !redirect &&
             resp_valid &&
@@ -275,12 +300,12 @@ end
 
         // Test 1: Sequential prefetch
         $display("TEST 1: Sequential fetching");
-        repeat (12) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         // Test 2: Pipeline stall
         $display("TEST 2: Pipeline stall");
         insn_ready = 0;
-        repeat (8) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         $display("DEBUG: insn_valid=%b", insn_valid);
         $display("DEBUG: fifo_count=%0d", dut.fifo_count);
@@ -294,7 +319,7 @@ end
         // Test 3: Resume pipeline
         $display("TEST 3: Resume pipeline");
         insn_ready = 1;
-        repeat (8) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         // Test 4: Redirect
         $display("TEST 4: Branch redirect");
@@ -303,7 +328,7 @@ end
         @(negedge clk);
         redirect = 0;
 
-        repeat (12) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         // -----------------------------------------
         // TEST 5: Pipeline stall preservation
@@ -315,7 +340,7 @@ end
         insn_ready = 0;
 
         // Allow outstanding requests to fill the FIFO
-        repeat (8) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         // Ensure the FIFO has an instruction available
         if (!insn_valid)
@@ -352,7 +377,7 @@ end
         // Resume the pipeline
         insn_ready = 1;
 
-        repeat (8) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         
         // -----------------------------------------
@@ -394,12 +419,12 @@ end
 
         // Wait for old memory responses to return.
         // The controller must discard them.
-        repeat (8) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         // Resume instruction consumption.
         insn_ready = 1;
 
-        repeat (12) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         $display("TEST 6 PASSED: Redirect completed");
 
@@ -490,7 +515,7 @@ end
         test8_active = 1;
 
         // Old memory requests should return now.
-        repeat (10) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         if (test8_old_responses == 0) begin
     if (LATENCY <= 2) begin
@@ -511,6 +536,22 @@ else begin
     );
 end
 
+    $display("TEST 8: Overlapping requests = %0d",
+            test8_overlap_requests);
+
+    if (PF_DRAIN && test8_overlap_requests != 0)
+        $fatal(1,
+            "TEST 8 FAILED: Requests issued during draining");
+
+    if (!PF_DRAIN && LATENCY >= 4 &&
+        test8_overlap_requests == 0)
+        $fatal(1,
+            "TEST 8 FAILED: No overlap with draining disabled");
+
+    $display("TEST 8 PASSED: Draining policy verified");
+
+
+
 test8_active = 0;
 
       
@@ -527,7 +568,7 @@ test8_active = 0;
         insn_ready = 1;
 
         // Allow the pipeline to consume instructions.
-        repeat (12) @(negedge clk);
+        repeat (WAIT_CYCLES) @(negedge clk);
 
         // Confirm that instructions were consumed.
         if (instruction_count == 0)
@@ -548,6 +589,82 @@ test8_active = 0;
 
 if (instruction_count < 5)
     $fatal(1, "Too few instructions verified");
+
+    // TEST 10: Redirect with intermediate-path requests
+if (LATENCY >= 6) begin : test10
+    int intermediate_responses;
+
+    $display("TEST 10: Intermediate-path invalidation");
+
+    intermediate_responses = 0;
+
+    // Reset controller and memory.
+    @(negedge clk);
+    rst = 1;
+    insn_ready = 0;
+    redirect = 0;
+
+    repeat (3) @(negedge clk);
+    rst = 0;
+
+    // Issue initial-path requests.
+    repeat (2) @(negedge clk);
+
+    // First redirect.
+    redirect = 1;
+    redirect_pc = 32'h0100_0500;
+
+    @(negedge clk);
+    redirect = 0;
+
+    // Allow an intermediate-path request.
+    #1;
+
+    if (!PF_DRAIN &&
+        (!req_valid || req_addr != 32'h0100_0500))
+        $fatal(1, "TEST 10 FAILED: Expected intermediate request");
+
+    if (PF_DRAIN && req_valid)
+        $fatal(1, "TEST 10 FAILED: Request during draining");
+
+    @(negedge clk);
+
+    // Second redirect invalidates intermediate path.
+    redirect = 1;
+    redirect_pc = 32'h0100_0600;
+
+    @(negedge clk);
+    redirect = 0;
+    insn_ready = 1;
+
+    repeat (WAIT_CYCLES) begin
+        @(posedge clk);
+
+        if (resp_valid &&
+            resp_addr == 32'h0100_0500) begin
+
+            intermediate_responses++;
+
+            if (dut.fifo_push)
+                $fatal(1,
+                    "TEST 10 FAILED: Intermediate response accepted");
+        end
+    end
+
+    @(negedge clk);
+
+    if (!PF_DRAIN && intermediate_responses == 0)
+        $fatal(1, "TEST 10 FAILED: No intermediate response");
+
+    if (PF_DRAIN && intermediate_responses != 0)
+        $fatal(1, "TEST 10 FAILED: Unexpected intermediate response");
+
+    if (instruction_count == 0)
+        $fatal(1, "TEST 10 FAILED: Fetch did not resume");
+
+    $display("TEST 10 PASSED: Intermediate responses = %0d",
+             intermediate_responses);
+end
 
 $display("ALL BASIC TESTS PASSED");
 $finish;
