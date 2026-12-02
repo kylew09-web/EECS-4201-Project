@@ -140,7 +140,7 @@ module main_memory #(
             logic [$clog2(DLATENCY+1)-1:0] dcount;   // cycles this access has waited
             logic [DWIDTH-1:0]             rdata_q;  // sequential (registered) read
 
-            assign dmem_done_o = dmem_access && (dcount == DLATENCY);
+            assign dmem_done_o = dmem_access && (int'(dcount) == DLATENCY);
             assign data_o      = rdata_q;
 
             always_ff @(posedge clk) begin : data_wait_counter

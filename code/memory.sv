@@ -73,9 +73,10 @@ module memory #(
     );
 
     main_memory #(
-        .AWIDTH(AWIDTH),
+       .AWIDTH(AWIDTH),
         .DWIDTH(DWIDTH),
         .LATENCY(LATENCY),
+        .DLATENCY(DLATENCY),
         .BASE_ADDR(32'h0100_0000)
     ) ram (
         .clk(clk),
