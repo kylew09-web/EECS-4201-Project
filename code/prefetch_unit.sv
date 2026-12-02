@@ -110,6 +110,12 @@ module prefetch_unit #(
     // Prefetch PC and epoch control
     // -----------------------------------------
 
+    // TODO: Predecode JAL instructions and redirect prefetch_pc early.
+    // Consider a 2-bit epoch and additional stale-response handling.
+
+    // TODO: Use a branch target buffer (BTB) to predict branches
+    // instead of always fetching PC + 4.
+
     // Prefetch PC: address of the next request. It moves
     // only when a request actually goes out, so a blocked cycle never skips an instruction
     always_ff @(posedge clk) begin : prefetch_pc_reg

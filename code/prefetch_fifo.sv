@@ -48,6 +48,9 @@ module prefetch_fifo #(
     // Width of the read and write pointers
     localparam int PTR_WIDTH = (DEPTH > 1) ? $clog2(DEPTH) : 1;
 
+    // TODO: Explore SRAM-based storage instead of flip-flops
+    // to reduce hardware area for larger FIFO depths.
+
     // FIFO storage for instructions and PC addresses
     logic [DWIDTH-1:0] insn_mem [0:DEPTH-1];
     logic [AWIDTH-1:0] pc_mem [0:DEPTH-1];
