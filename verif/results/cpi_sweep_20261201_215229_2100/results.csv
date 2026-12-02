@@ -1,0 +1,11 @@
+Test,Latency,Depth,Drain,Result,Cycles,CPI,FetchEmpty,Dropped,DrainingCycles
+long_sequential,50,1,0,PASS,52942,51.10,51904,1,0
+long_sequential,50,1,1,PASS,52942,51.10,51904,1,48
+long_sequential,50,4,0,PASS,13315,12.85,12274,4,0
+long_sequential,50,4,1,PASS,13318,12.86,12277,4,48
+long_sequential,50,16,0,PASS,3384,3.27,2343,15,0
+long_sequential,50,16,1,PASS,3433,3.31,2391,15,49
+long_sequential,50,51,0,PASS,1144,1.10,102,50,0
+long_sequential,50,51,1,PASS,1193,1.15,151,50,49
+long_sequential,50,64,0,PASS,1144,1.10,102,50,0
+long_sequential,50,64,1,PASS,1193,1.15,151,50,49
