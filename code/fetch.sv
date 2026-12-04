@@ -58,6 +58,11 @@ module fetch #(
         .redirect_pc_i(redirect_pc_i)
     );
 
+
+    // TODO: Implement FIFO bypass so a valid current-path memory
+    // response can go directly to F/D when the FIFO is empty
+    // and the pipeline is ready.
+
     // If FIFO is empty: show a NOP with PC of 0, so there is nevera stale entry
     assign valid_o = pf_valid;
     assign insn_o = pf_valid ? pf_insn : `NOP;
