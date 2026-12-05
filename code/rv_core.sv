@@ -10,17 +10,6 @@
 
 `include "constants.svh"
 
-/* `ifndef IMEM_LATENCY
-    `define IMEM_LATENCY 0
-`endif
-
-`ifndef PF_DEPTH
-    `define PF_DEPTH 4
-`endif
-
- `ifndef PF_DRAIN
-    `define PF_DRAIN 1
-`endif */
     
 
 module rv_core #(
@@ -43,8 +32,10 @@ module rv_core #(
     logic [DWIDTH-1:0] f_insn;
     logic f_valid, fetch_ready;
     logic stall, flush;
+    logic mem_stall, dmem_done;   // memory stage waiting / access finished
     logic jump_branch;
-    assign jump_branch = `D_X[`PCSEL] && e_brtaken; // unchanged logic
+    assign mem_stall   = (`X_M[`MEMREN] || `X_M[`MEMWREN]) && !dmem_done;
+    assign jump_branch = `D_X[`PCSEL] && e_brtaken && !mem_stall;   // branch waits out the stall
    
     // instruction memory wires
     logic              imem_req_valid, imem_req_epoch;
@@ -54,6 +45,7 @@ module rv_core #(
 
     stall_flush_logic stall_flush (
         .hazard_i(load_use),
+         .mem_stall_i(mem_stall),
         .br_jump_i(jump_branch),
         .fetch_ready_o(fetch_ready),
         .stall_o(stall),
@@ -102,7 +94,7 @@ module rv_core #(
             d_insn <= `NOP;
             d_pc   <= '0;
         end
-        else if (!stall) begin
+      else if (!stall && !mem_stall) begin
             d_insn <= f_insn;
             d_pc   <= f_pc;
         end
@@ -215,6 +207,13 @@ module rv_core #(
             x_rs1data <= '0;
             x_rs2data <= '0;
         end
+
+        else if (mem_stall) begin
+            // hold this instruction, keep its operands current
+            x_rs1data <= x_rs1fwd;
+            x_rs2data <= x_rs2fwd;
+        end
+
         else begin
             `D_X      <= d_ctrl;
             x_pc      <= d_pc;
@@ -291,6 +290,12 @@ module rv_core #(
             m_rs2     <= '0;
             m_funct3  <= '0;
         end
+
+        else if (mem_stall) begin
+            // hold the load/store, keep store data current (W->M bypass goes away)
+            m_rs2data <= mem_data;
+        end
+
         else begin
             `X_M      <= `D_X;
             m_pc      <= x_pc;
@@ -323,6 +328,7 @@ module rv_core #(
         .DWIDTH(32),
         .OWIDTH(2),
         .LATENCY(`IMEM_LATENCY),
+         .DLATENCY(`DMEM_LATENCY),
         .BASE_ADDR(32'h01000000)
         ) memory1 (
         .clk(clk),
@@ -339,7 +345,8 @@ module rv_core #(
         .funct3_i(m_funct3),
         .memren_i(`X_M[`MEMREN]),
         .memwren_i(`X_M[`MEMWREN]),
-        .data_o(m_data_o)
+        .data_o(m_data_o),
+        .dmem_done_o(dmem_done)
     );
 
     // ---------- M/W PIPELINE REGISTER ---------- //
@@ -357,6 +364,13 @@ module rv_core #(
             w_mem_data <= '0;
             w_imm      <= '0;
             w_rd       <= '0;
+        end
+            else if (mem_stall) begin
+            // bubble: nothing leaves the memory stage while it waits
+            `M_W   <= '0;
+            w_pc   <= '0;
+            w_insn <= `NOP;
+            w_rd   <= '0;
         end
         else begin
             `M_W       <= `X_M;

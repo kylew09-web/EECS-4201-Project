@@ -124,4 +124,8 @@ parameter logic [31:0] ZERO = 32'd0;
     `define PF_DRAIN 1
 `endif
 
+`ifndef DMEM_LATENCY
+    `define DMEM_LATENCY 0
+`endif
+
 `endif

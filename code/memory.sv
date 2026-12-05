@@ -25,7 +25,8 @@ module memory #(
     parameter int DWIDTH = 32,
     parameter int OWIDTH = 2,
     parameter logic [31:0] BASE_ADDR = 32'h0100_0000,
-    parameter int LATENCY = 0                          // new signal
+    parameter int LATENCY = 0,                          // new signal
+    parameter int DLATENCY = 0
 ) (
     input  logic clk,
     input  logic rst,
@@ -44,7 +45,8 @@ module memory #(
     output logic [AWIDTH-1:0] imem_resp_addr_o,
     output logic [DWIDTH-1:0] imem_resp_data_o,
     output logic              imem_resp_epoch_o,
-    output logic [DWIDTH-1:0] data_o
+    output logic [DWIDTH-1:0] data_o,
+    output logic                dmem_done_o
 );
     logic [DWIDTH-1:0] mem_to_con_data;
     logic [AWIDTH-1:0] con_to_mem_addr;
@@ -71,9 +73,10 @@ module memory #(
     );
 
     main_memory #(
-        .AWIDTH(AWIDTH),
+       .AWIDTH(AWIDTH),
         .DWIDTH(DWIDTH),
         .LATENCY(LATENCY),
+        .DLATENCY(DLATENCY),
         .BASE_ADDR(32'h0100_0000)
     ) ram (
         .clk(clk),
@@ -90,7 +93,8 @@ module memory #(
         .bytelane_i(con_to_mem_bytelane),
         .memren_i(memren_i),
         .memwren_i(memwren_i),   
-        .data_o(mem_to_con_data)
+        .data_o(mem_to_con_data),
+        .dmem_done_o(dmem_done_o)
     );
 
 endmodule : memory
