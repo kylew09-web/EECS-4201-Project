@@ -268,6 +268,14 @@ module tb_prefetch_fifo;
         rst = 1;
         #1;
 
+        // FIFO should still contain data before the clock edge
+        check_count(1);
+        check_head(32'h700, 32'h7000);
+
+        // Reset takes effect on the next rising clock edge
+        @(posedge clk);
+        #1;
+
         check_count(0);
         check_head(0, 0);
 
