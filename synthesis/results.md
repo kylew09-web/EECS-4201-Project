@@ -186,4 +186,3 @@ alongside synthesis area and timing.
 Timing and frequency results are pre-layout estimates
 with ideal clocks and should not be interpreted as
 verified physical operating frequencies.
-
