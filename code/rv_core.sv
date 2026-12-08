@@ -10,6 +10,8 @@
 
 `include "constants.svh"
 
+    
+
 module rv_core #(
   parameter int AWIDTH = 32,
   parameter int DWIDTH = 32
@@ -23,41 +25,53 @@ module rv_core #(
     logic [2:0][12:0] ctrl_reg;
 
     // ---------- FETCH STAGE ----------- //
-    // Logic hole 1 (LH1) : In fetch, determining next PC on a jump/branch
-    //               that will feed into jump_branch_i port in fetch module.
-    //               No changes are necessary in fetch logic (fetch.sv)
-    // fetch signals
-    logic [AWIDTH-1:0] f_pc, pc;
-    logic [DWIDTH-1:0] f_insn;
-    logic pc_en;
-    logic stall, flush;
-    logic jump_branch;
-    assign jump_branch = `D_X[`PCSEL] && e_brtaken; // Changed: branch resolved in X stage
-    assign f_pc = jump_branch ? e_res : pc;
 
-    // stall and flush logic instantiation
-    // For stage 1, you do not need to modify this
+    
+    // replace the fetch signals to implement the prefetcher
+    logic [AWIDTH-1:0] f_pc;
+    logic [DWIDTH-1:0] f_insn;
+    logic f_valid, fetch_ready;
+    logic stall, flush;
+    logic mem_stall, dmem_done;   // memory stage waiting / access finished
+    logic jump_branch;
+    assign mem_stall   = (`X_M[`MEMREN] || `X_M[`MEMWREN]) && !dmem_done;
+    assign jump_branch = `D_X[`PCSEL] && e_brtaken && !mem_stall;   // branch waits out the stall
+   
+    // instruction memory wires
+    logic              imem_req_valid, imem_req_epoch;
+    logic              imem_resp_valid, imem_resp_epoch;
+    logic [AWIDTH-1:0] imem_req_addr, imem_resp_addr;
+    logic [DWIDTH-1:0] imem_resp_data;
+
     stall_flush_logic stall_flush (
-        .hazard_i(load_use), // Changed: load-use hazard
+        .hazard_i(load_use),
+         .mem_stall_i(mem_stall),
         .br_jump_i(jump_branch),
-        .pc_en_o(pc_en),
+        .fetch_ready_o(fetch_ready),
         .stall_o(stall),
         .flush_o(flush)
     );
 
-    // fetch instantiation
     fetch #(
-        .AWIDTH(32),
-        .DWIDTH(32),
-        .BASEADDR(32'h01000000)
+        .AWIDTH(32), .DWIDTH(32),
+        .BASEADDR(32'h01000000),
+        .PF_DEPTH(`PF_DEPTH),
+        .PF_DRAIN(1'(`PF_DRAIN))
     ) fetch1 (
-        .clk(clk),
-        .rst(reset),
-        .next_pc_i(f_pc),
-        .pc_en_i(pc_en), // Changed: PC holds on stall
-        .jump_branch_i(jump_branch),
-        .pc_o(pc),
-        .insn_o()
+        .clk(clk), .rst(reset),
+        .ready_i(fetch_ready),
+        .redirect_i(jump_branch),
+        .redirect_pc_i(e_res),
+        .valid_o(f_valid),
+        .pc_o(f_pc),
+        .insn_o(f_insn),
+        .imem_req_valid_o (imem_req_valid),
+        .imem_req_addr_o  (imem_req_addr),
+        .imem_req_epoch_o (imem_req_epoch),
+        .imem_resp_valid_i(imem_resp_valid),
+        .imem_resp_addr_i (imem_resp_addr),
+        .imem_resp_data_i (imem_resp_data),
+        .imem_resp_epoch_i(imem_resp_epoch)
     );
 
     // ---------- DECODE STAGE ---------- //
@@ -80,9 +94,9 @@ module rv_core #(
             d_insn <= `NOP;
             d_pc   <= '0;
         end
-        else if (!stall) begin
+      else if (!stall && !mem_stall) begin
             d_insn <= f_insn;
-            d_pc   <= pc;
+            d_pc   <= f_pc;
         end
     end
 
@@ -193,6 +207,13 @@ module rv_core #(
             x_rs1data <= '0;
             x_rs2data <= '0;
         end
+
+        else if (mem_stall) begin
+            // hold this instruction, keep its operands current
+            x_rs1data <= x_rs1fwd;
+            x_rs2data <= x_rs2fwd;
+        end
+
         else begin
             `D_X      <= d_ctrl;
             x_pc      <= d_pc;
@@ -269,6 +290,12 @@ module rv_core #(
             m_rs2     <= '0;
             m_funct3  <= '0;
         end
+
+        else if (mem_stall) begin
+            // hold the load/store, keep store data current (W->M bypass goes away)
+            m_rs2data <= mem_data;
+        end
+
         else begin
             `X_M      <= `D_X;
             m_pc      <= x_pc;
@@ -288,12 +315,10 @@ module rv_core #(
                    (`X_M[`WBSEL] == `WB_IMM) ? m_imm : m_res;
 
     // ---------- MEMORY STAGE ---------- //
-    logic insn_en;
+    //deleted insn_en
     logic [DWIDTH-1:0] m_data_o;
     logic [DWIDTH-1:0] mem_data;
 
-    // Read instruction from memory only if no reset.
-    assign insn_en = 1'b1;
     // Changed: store data from X/M, with W->M bypass (was mux_B)
     assign mem_data = (`M_W[`REGWREN] && w_rd != 0 && w_rd == m_rs2) ? wb_data : m_rs2data;
 
@@ -302,19 +327,26 @@ module rv_core #(
         .AWIDTH(32),
         .DWIDTH(32),
         .OWIDTH(2),
+        .LATENCY(`IMEM_LATENCY),
+         .DLATENCY(`DMEM_LATENCY),
         .BASE_ADDR(32'h01000000)
         ) memory1 (
         .clk(clk),
         .rst(reset),
-        .pc_i(pc),
+        .imem_req_valid_i (imem_req_valid),
+        .imem_req_addr_i  (imem_req_addr),
+        .imem_req_epoch_i (imem_req_epoch),
+        .imem_resp_valid_o(imem_resp_valid),
+        .imem_resp_addr_o (imem_resp_addr),
+        .imem_resp_data_o (imem_resp_data),
+        .imem_resp_epoch_o(imem_resp_epoch),
         .addr_i(m_res),                // Changed: M-stage signals
         .data_i(mem_data),
         .funct3_i(m_funct3),
         .memren_i(`X_M[`MEMREN]),
         .memwren_i(`X_M[`MEMWREN]),
-        .insnen_i(insn_en),
-        .insn_o(f_insn),
-        .data_o(m_data_o)
+        .data_o(m_data_o),
+        .dmem_done_o(dmem_done)
     );
 
     // ---------- M/W PIPELINE REGISTER ---------- //
@@ -332,6 +364,13 @@ module rv_core #(
             w_mem_data <= '0;
             w_imm      <= '0;
             w_rd       <= '0;
+        end
+            else if (mem_stall) begin
+            // bubble: nothing leaves the memory stage while it waits
+            `M_W   <= '0;
+            w_pc   <= '0;
+            w_insn <= `NOP;
+            w_rd   <= '0;
         end
         else begin
             `M_W       <= `X_M;
