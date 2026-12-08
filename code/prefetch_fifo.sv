@@ -79,8 +79,7 @@ module prefetch_fifo #(
     assign head_pc_o = empty_o ? 0 : pc_mem[read_ptr];
 
     // Update FIFO on each clock cycle
-    always_ff @(posedge clk or posedge rst) begin
-
+    always_ff @(posedge clk) begin
         if (rst) begin
 
             // Reset pointers and count
