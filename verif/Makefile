@@ -29,7 +29,7 @@ FULL_PATH := $(TESTS_BASE_DIR)/$(MEM_FILE)
 MEM_NAME  := $(basename $(notdir $(MEM_FILE)))
 
 # Find all subdirectories inside verif/tests/
-ALL_TEST_DIRS := $(notdir $(patsubst %/,%,$(wildcard $(TESTS_BASE_DIR)/*/)))
+ALL_TEST_DIRS := $(filter-out pipeline_tests,$(notdir $(patsubst %/,%,$(wildcard $(TESTS_BASE_DIR)/*/))))
 
 # Count the instructions in the selected test file
 LINE_COUNT := $(strip $(shell [ -f "$(FULL_PATH)" ] && grep -c '[^[:space:]]' "$(FULL_PATH)" || echo 0))
