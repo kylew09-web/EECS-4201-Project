@@ -105,4 +105,85 @@ The synthesis results demonstrate the hardware area and storage trade-offs assoc
 
 A complete evaluation of the optimal FIFO depth should consider synthesis results alongside CPI, instruction-fetch stalls, benchmark execution cycles, and redirect penalties.
 
-These results are preliminary and must be regenerated after the updated memory stage is merged into the integration branch.
+The preceding results represent the design before the updated memory stage was merged. Final merged-design results are provided below.
+
+## 8. Final Merged Processor Synthesis
+
+### Configuration
+
+- Integration commit: `f42b028`
+- Top module: `rv_core`
+- Instruction memory latency: 50 cycles
+- Data memory latency: 50 cycles
+- Prefetch FIFO depth: 4
+- Redirect draining policy: `PF_DRAIN=0`
+- Clock constraint: 10 ns
+- Technology library: SKY130
+- Synthesis: Yosys 0.71+140 with Slang
+- Static timing analysis: OpenSTA 2.0.17
+
+The final synthesis includes the updated data memory stage,
+pipeline stall logic, prefetch controller, and FIFO.
+
+### Final Results
+
+| Metric | Stage 2 | Previous Depth 4 | Final Design |
+|---|---:|---:|---:|
+| Area (um^2) | 470785.2704 | 587295.7632 | 589436.5664 |
+| Cell Count | 47117 | 53352 | 52963 |
+| Flip-Flops | 9663 | 13233 | 13273 |
+| WNS (ns) | -66.34 | -70.64 | -121.92 |
+| TNS (ns) | -581802.06 | -625060.62 | -76001.87 |
+| Estimated Minimum Period (ns) | 76.34 | 80.64 | 131.92 |
+| Estimated Fmax (MHz) | 13.10 | 12.40 | 7.58 |
+
+The final design increases chip area by approximately
+25.20% relative to Stage 2 and 0.36% relative to the
+previous depth-4 prefetching design.
+
+Sequential elements occupy 66.74% of the final chip area,
+compared with 60.68% in Stage 2.
+
+### Critical Path Comparison
+
+| Metric | Stage 2 | Final Design |
+|---|---|---|
+| Startpoint | _91340_ | _110680_ |
+| Endpoint | _91451_ | _099282_ |
+| Clock-to-Q Delay (ns) | 50.17 | 91.64 |
+| Data Arrival Time (ns) | 76.07 | 91.64 |
+| Setup Time (ns) | 0.27 | 40.28 |
+| Setup Slack (ns) | -66.34 | -121.92 |
+
+The final critical path starts at the prefetch PC register
+(fetch1.pf.prefetch_pc[2]) and ends at a memory address
+delay register (memory1.ram.g_delay.a_q[0][2]).
+
+The reported path connects the two registers directly,
+without intermediate combinational cells. The large
+clock-to-Q and setup delays warrant further investigation
+of loading, fan-out, and technology mapping.
+
+Both designs violate the 10 ns setup timing constraint.
+The final design has worse worst-case slack but less
+negative total slack than Stage 2.
+
+### Conclusion
+
+The final processor introduces additional hardware area
+and sequential storage while supporting instruction
+prefetching and configurable instruction and data memory
+latencies.
+
+The area increase includes changes to the complete
+processor and memory latency models, not just the
+prefetch controller.
+
+Performance improvements should be evaluated using CPI,
+execution cycles, fetch stalls, and redirect penalties,
+alongside synthesis area and timing.
+
+Timing and frequency results are pre-layout estimates
+with ideal clocks and should not be interpreted as
+verified physical operating frequencies.
+
