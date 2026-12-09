@@ -16,71 +16,62 @@
  */
 
 module prefetch_unit #(
-    parameter int AWIDTH = 32,
-    parameter int DWIDTH = 32,
+    parameter int AWIDTH = 32, // address width is 32 bits
+    parameter int DWIDTH = 32, // Instruction data width is 32 bits
     parameter logic [AWIDTH-1:0] BASEADDR = 32'h0100_0000,
     parameter int DEPTH = 4,
-    parameter bit PF_DRAIN = 1'b1 // edits
+    parameter bit PF_DRAIN = 1'b1 // Drain on by DEFAULT
 
 )(
     input  logic clk, rst,
 
-    // Memory request interface
-    output logic                imem_req_valid_o,
-    output logic [AWIDTH-1:0]   imem_req_addr_o,
-    output logic                imem_req_epoch_o,
+    // Signals sent from controller to memory
+    output logic                imem_req_valid_o, // New instruction requested
+    output logic [AWIDTH-1:0]   imem_req_addr_o, // Address of the requested 
+    output logic                imem_req_epoch_o, // execution path associated with request
 
-    // Memory response interface
-    input  logic                imem_resp_valid_i,
-    input  logic [AWIDTH-1:0]   imem_resp_addr_i,
-    input  logic [DWIDTH-1:0]   imem_resp_data_i,
-    input  logic                imem_resp_epoch_i,
+    // Signlas received from memory to controller 
+    input  logic                imem_resp_valid_i, // an instruction returned    
+    input  logic [AWIDTH-1:0]   imem_resp_addr_i, // address of the returned
+    input  logic [DWIDTH-1:0]   imem_resp_data_i, // actual data
+    input  logic                imem_resp_epoch_i, // epoch associated with the returned
 
-    // Pipeline interface
-    output logic                insn_valid_o,
-    output logic [DWIDTH-1:0]   insn_o,
-    output logic [AWIDTH-1:0]   insn_pc_o,
+    // Signals sent from prefetcher to pipeline 
+    output logic                insn_valid_o, // instruction available for pop
+    output logic [DWIDTH-1:0]   insn_o, // oldest instruction 
+    output logic [AWIDTH-1:0]   insn_pc_o, // pc associated with the insturction 
 
-    input  logic                insn_ready_i,
-    input  logic                redirect_i,
-    input  logic [AWIDTH-1:0]   redirect_pc_i
+    // singals from processor
+    input  logic                insn_ready_i, // pipeline ready to receive instruction 
+    input  logic                redirect_i, // processor has requested a change in the instruction execution path 
+    input  logic [AWIDTH-1:0]   redirect_pc_i // target address of the redirect path 
 );
 
-    // -----------------------------------------
-    // Internal registers and signals
-    // -----------------------------------------
+    localparam int COUNT_WIDTH = $clog2(DEPTH + 1); // calculates how many bits are required represent counter values
 
-    localparam int COUNT_WIDTH = $clog2(DEPTH + 1);
+    logic [AWIDTH-1:0] prefetch_pc; // Address of the next instruction request
 
-    // Address of the next instruction request
-    logic [AWIDTH-1:0] prefetch_pc;
+    logic [COUNT_WIDTH-1:0] in_flight; // Number of requests awaiting responses
+    
+    logic epoch;  // Current instruction generation path
 
-    // Number of requests awaiting responses
-    logic [COUNT_WIDTH-1:0] in_flight;
+    logic [COUNT_WIDTH-1:0] stale_pending; // Number of outstanding requests from invalidated paths.
 
-    // Current instruction generation
-    logic epoch;
+    logic draining; // Indicates whether new requests must wait for stale responses.
 
-    // Number of outstanding requests from invalidated paths.
-    logic [COUNT_WIDTH-1:0] stale_pending; // edits
-
-    // Indicates whether new requests must wait for stale responses.
-    logic draining;
-
-    // Memory request control
-    logic send_req;
+    logic send_req; // Memory request control
 
     // FIFO signals
-    logic fifo_empty;
-    logic fifo_full;
+    logic fifo_empty; // buffer empty 
+    logic fifo_full; // buffer full 
     logic [COUNT_WIDTH-1:0] fifo_count;
 
     logic fifo_push;
     logic fifo_pop;
     logic fifo_clear;
 
-    logic [DWIDTH-1:0] fifo_head_insn;
-    logic [AWIDTH-1:0] fifo_head_pc;
+    logic [DWIDTH-1:0] fifo_head_insn; // oldest instruction in buffer
+    logic [AWIDTH-1:0] fifo_head_pc; // address associated with it
 
     // -----------------------------------------
     // Memory request generation
@@ -101,14 +92,9 @@ module prefetch_unit #(
                     && (reserved_slots < DEPTH);
 
 
-
-    assign imem_req_valid_o = send_req;
-    assign imem_req_addr_o  = prefetch_pc;
-    assign imem_req_epoch_o = epoch;
-
-    // -----------------------------------------
-    // Prefetch PC and epoch control
-    // -----------------------------------------
+    assign imem_req_valid_o = send_req; // communicates controllers requet decision to memory 
+    assign imem_req_addr_o  = prefetch_pc; // requested instruction address is current prefetch pc
+    assign imem_req_epoch_o = epoch; // attaches current epoch to outgoing request
 
     // TODO: Predecode JAL instructions and redirect prefetch_pc early.
     // Consider a 2-bit epoch and additional stale-response handling.
@@ -116,19 +102,22 @@ module prefetch_unit #(
     // TODO: Use a branch target buffer (BTB) to predict branches
     // instead of always fetching PC + 4.
 
-    // Prefetch PC: address of the next request. It moves
-    // only when a request actually goes out, so a blocked cycle never skips an instruction
+    // -----------------------------------------
+    // Prefetch PC and epoch control
+    // -----------------------------------------
+
     always_ff @(posedge clk) begin : prefetch_pc_reg
-        if (rst)            prefetch_pc <= BASEADDR;
-        else if (redirect_i) prefetch_pc <= redirect_pc_i;
-        else if (send_req)   prefetch_pc <= prefetch_pc + AWIDTH'(4);
+        if (rst)            prefetch_pc <= BASEADDR; // If reset, initialize prefetfch pc to starting address
+        else if (redirect_i) prefetch_pc <= redirect_pc_i; // If redirect, replace current prefetch pc with target provided by processor 
+        else if (send_req)   prefetch_pc <= prefetch_pc + AWIDTH'(4); // if request issued, increment by 4 (PC+4)
     end
 
-    //Epoch flips on every redirect so old path responses can be dropped
+    // Epoch flips on every redirect so old path responses can be dropped
     always_ff @(posedge clk) begin : epoch_reg
-    if(rst)         epoch <= 1'b0;
-    else if (redirect_i) epoch <= ~epoch;
+        if(rst)         epoch <= 1'b0; // 0 on reset
+        else if (redirect_i) epoch <= ~epoch; // flip if redirect 
     end
+    
     // -----------------------------------------
     // In-flight request counter
     // -----------------------------------------
@@ -138,27 +127,26 @@ module prefetch_unit #(
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            in_flight <= '0;
+            in_flight <= '0; // if reset, counter = 0 
         end
         else begin
-            case ({send_req, imem_resp_valid_i})
+            case ({send_req, imem_resp_valid_i}) // two bit signals into one, first bit is request issued, second response 
 
                 2'b10: begin
-                    in_flight <= in_flight + 1'b1;
+                    in_flight <= in_flight + 1'b1; // 10, increment
                 end
 
                 2'b01: begin
-                    in_flight <= in_flight - 1'b1;
+                    in_flight <= in_flight - 1'b1; // 01, decrement
                 end
 
                 default: begin
-                    in_flight <= in_flight;
+                    in_flight <= in_flight; // remaining cases, 11, 00 
                 end
 
             endcase
         end
     end
-
 
     // -----------------------------------------
     // Redirect draining control
@@ -172,26 +160,18 @@ module prefetch_unit #(
         if (rst) begin
             stale_pending <= '0;
         end
-        else if (redirect_i) begin
-
-            // Account for a response arriving on
-            // the same cycle as the redirect.
+        else if (redirect_i) begin 
             stale_pending <= in_flight
-                        - COUNT_WIDTH'(imem_resp_valid_i);
-
+            - COUNT_WIDTH'(imem_resp_valid_i); // Response may return during the same cycle as redirect 
         end
-        else if (imem_resp_valid_i &&
-                stale_pending != '0) begin
-
-            stale_pending <= stale_pending - 1'b1;
-
+        else if (imem_resp_valid_i && stale_pending != '0) begin // memory response return, stale request remaining
+            stale_pending <= stale_pending - 1'b1; // decrement
         end
     end
 
-    // Draining is a compile-time selectable policy.
-    assign draining = PF_DRAIN &&
-                    (stale_pending != '0);
-
+    // Draining is a compile-time selectable policy. 
+    assign draining = PF_DRAIN && 
+        (stale_pending != '0); 
 
     // -----------------------------------------
     // FIFO control
@@ -200,17 +180,17 @@ module prefetch_unit #(
     // Accept only responses belonging to the current path.
     // The stale counter also protects against epoch wraparound.
 
-    assign fifo_push = imem_resp_valid_i &&
-                   (stale_pending == '0) &&
-                   (imem_resp_epoch_i == epoch) &&
-                   !redirect_i &&
-                   !rst;
-
+    // 5 Conditions need to be satisfied 
+    assign fifo_push = imem_resp_valid_i && // 1. memory must have returned an instruction 
+        (stale_pending == '0) && // 2. No outstadning stale response ahead of current path resposne
+        (imem_resp_epoch_i == epoch) && // 3. epoch must matched returned instruction 
+                   !redirect_i && // 4. no redirect
+                   !rst; // 5. no reset
 
     // Instruction is valid when FIFO is not empty.
-    assign insn_valid_o = !fifo_empty &&
-                          !redirect_i &&
-                          !rst;
+    assign insn_valid_o = !fifo_empty && // at least one instruction in fifo 
+                          !redirect_i && // no redirect 
+                          !rst; // no reset
 
     // Pop only when pipeline accepts instruction.
     assign fifo_pop = insn_valid_o &&
@@ -259,6 +239,8 @@ module prefetch_unit #(
 // Verification assertions
 // -----------------------------------------
 
+// exist for the sole reason to verify that the prefetch controller behaves correctly during simulation without adding unnecessasry hardware to the processor
+    
 `ifndef SYNTHESIS
 
 always @(posedge clk) begin
@@ -298,13 +280,6 @@ always @(posedge clk) begin
 end
 
 `endif
-
-
-
-
-
-
-
 
 endmodule : prefetch_unit
 
