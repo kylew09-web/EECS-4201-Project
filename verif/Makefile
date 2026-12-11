@@ -79,16 +79,16 @@ EXTRA_FLAGS += $(HAS_STALL) $(HAS_FLUSH)
 # ==============================================================================
 
 # Instruction memory latency
-IMEM_LATENCY ?= 0
+IMEM_LATENCY ?= 50
 EXTRA_FLAGS += -DIMEM_LATENCY=$(IMEM_LATENCY)
-DMEM_LATENCY ?= 0
+DMEM_LATENCY ?= 50
 EXTRA_FLAGS  += -DDMEM_LATENCY=$(DMEM_LATENCY)
 
 
 # Prefetch FIFO depth
 PF_DEPTH ?= 4
 EXTRA_FLAGS += -DPF_DEPTH=$(PF_DEPTH)
-PF_DRAIN ?= 1
+PF_DRAIN ?= 0
 EXTRA_FLAGS += -DPF_DRAIN=$(PF_DRAIN)
 
 # Simulation timeout

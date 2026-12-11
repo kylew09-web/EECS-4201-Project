@@ -113,7 +113,7 @@ parameter logic [31:0] ZERO = 32'd0;
 
 // Compile-time instruction prefetch configuration
 `ifndef IMEM_LATENCY
-    `define IMEM_LATENCY 0
+    `define IMEM_LATENCY 50
 `endif
 
 `ifndef PF_DEPTH
@@ -121,11 +121,11 @@ parameter logic [31:0] ZERO = 32'd0;
 `endif
 
 `ifndef PF_DRAIN
-    `define PF_DRAIN 1
+    `define PF_DRAIN 0
 `endif
 
 `ifndef DMEM_LATENCY
-    `define DMEM_LATENCY 0
+    `define DMEM_LATENCY 50
 `endif
 
 `endif
